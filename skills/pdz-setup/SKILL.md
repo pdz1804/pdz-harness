@@ -74,7 +74,7 @@ Work through the failed items of `repo-check`, in this order. Use the templates 
 3. **Hooks:**
    - pre-commit runs fast checks only: format, lint, secret scan, tests of changed files. Keep it under 10 seconds.
    - commit-msg checks Conventional Commits.
-   - pre-push runs types and unit tests.
+   - pre-push runs types and unit tests. It starts with `unset $(git rev-parse --local-env-vars)`, because git points `GIT_DIR` at the repo while a hook runs and tests that make their own repos would use it.
 
    Use the repo's hook manager if it has one, or a `.githooks/` folder with `git config core.hooksPath .githooks`.
 4. **CI**, from [the CI recipes](references/ci-recipes.md):
