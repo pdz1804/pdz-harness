@@ -1,0 +1,4 @@
+node_modules/
+.pdz/out/
+*.log
+.DS_Store

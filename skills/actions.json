@@ -1,0 +1,11 @@
+{
+  "repo-setup": "Create or change hooks, CI files, repo templates and branch rules",
+  "spec": "Create or change a spec",
+  "plan": "Create or change a release plan",
+  "decision": "Accept a decision record",
+  "issue": "Create or change issues",
+  "worktree": "Create and remove task worktrees",
+  "commit": "Commit, push, open a pull request and answer review comments",
+  "verdict": "Give a verdict on a change",
+  "merge": "Merge, tag, publish a release and undo a release"
+}

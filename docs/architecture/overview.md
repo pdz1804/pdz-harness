@@ -1,0 +1,59 @@
+---
+title: How the harness fits together
+updated: 2026-12-12
+---
+
+# How the harness fits together
+
+```text
+ Claude Code                Codex
+ ~/.claude/skills/pdz-*     ~/.agents/skills/pdz-*
+        \                    /
+         links to one source folder
+                  |
+         <clone>/skills/pdz-*/SKILL.md ---- reads ----> <repo you work in>/.pdz/config.json
+                  |                                     <repo>/AGENTS.md, docs/, plans/
+         calls    v
+ node "$HOME/.pdz/harness/scripts/pdz.mjs" <command>
+                  |
+        git, gh (GitHub), Chrome (page checks)
+                  |
+         ~/.pdz/settings.json   personal values, never in a repo
+         ~/.pdz/installed.json  what the installer added
+         ~/.pdz/worktrees.json  task worktrees this kit made
+```
+
+## Parts
+
+| Part | Folder | Depends on |
+|---|---|---|
+| Skills | `skills/` | the scripts, through `~/.pdz/harness` |
+| Command runner | `scripts/pdz.mjs` | each `scripts/<command>.mjs` |
+| Commands | `scripts/*.mjs` | `scripts/lib/` only |
+| Helpers | `scripts/lib/` | Node built-ins, `git`, `gh` |
+| Page template | `scripts/page/` | Google Fonts at view time |
+
+Rules between parts:
+- A skill never repeats a rule a script enforces. It names the command and says what to do with its answer.
+- Scripts never import a skill file. The only exception is `skill-check`, which reads skills as data.
+- Every command returns 0 (ok), 1 (refused, with reasons), 2 (unfinished) or 64 (wrong usage), and prints JSON with `--json`.
+
+## The main flow
+
+1. `pdz-spec` writes `docs/specs/NNNN-name.md`.
+2. `pdz-planning` writes `plans/vX.Y.Z/plan.md` with tasks and their dependencies.
+3. `pdz-cooking` creates one worktree per task (`worktree create`), builds and tests, asks `pdz-reviewing` for a verdict, and opens a pull request.
+4. `pdz-reviewing` posts the summary and line comments (`post-review`). The marker in the review names the commit it judged.
+5. `pdz-cooking` answers each comment until `merge-gate` says ready.
+6. `pdz-shipping` merges with the tested commit pinned, tests what was merged or released, and hands back a pass/fail table.
+7. `pdz-cooking` removes the worktree (`worktree remove`).
+
+## Where state lives
+
+| State | Place | Who writes it |
+|---|---|---|
+| Personal values | `~/.pdz/settings.json` | the owner, once |
+| Installed files | `~/.pdz/installed.json` | `install` |
+| Task worktrees | `~/.pdz/worktrees.json` | `worktree` |
+| A repo's rules | `<repo>/.pdz/config.json` | `pdz-setup` |
+| Verdicts | hidden markers in pull request reviews | `post-review` |

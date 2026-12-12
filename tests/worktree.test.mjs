@@ -1,0 +1,263 @@
+import assert from "node:assert/strict";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test, { after, before } from "node:test";
+import { run } from "../scripts/lib/cli.mjs";
+import { createWorktree, listWorktrees, parseStatus, removeWorktree, unsafeIgnored } from "../scripts/worktree.mjs";
+
+let tmp;
+let work; // the clone the tasks belong to
+let other; // a second clone, used to push new commits to origin
+let rootDir;
+
+const git = (cwd, ...args) => {
+  const r = run("git", args, { cwd });
+  assert.equal(r.code, 0, `git ${args.join(" ")}: ${r.err}`);
+  return r.out.trim();
+};
+
+function commit(dir, file, text, msg) {
+  writeFileSync(join(dir, file), text);
+  git(dir, "add", file);
+  git(dir, "commit", "-q", "-m", msg);
+}
+
+function cloneOf(origin, name) {
+  const dir = join(tmp, name);
+  git(tmp, "clone", "-q", origin, dir);
+  git(dir, "config", "user.name", "Test");
+  git(dir, "config", "user.email", "test@example.com");
+  git(dir, "config", "commit.gpgsign", "false");
+  return dir;
+}
+
+before(() => {
+  tmp = realpathSync.native(mkdtempSync(join(tmpdir(), "pdz-wt-")));
+  process.env.PDZ_HOME = join(tmp, "home");
+  mkdirSync(process.env.PDZ_HOME);
+  const origin = join(tmp, "origin.git");
+  git(tmp, "init", "-q", "--bare", "-b", "main", origin);
+  const seed = join(tmp, "seed");
+  mkdirSync(seed);
+  git(seed, "init", "-q", "-b", "main");
+  git(seed, "config", "user.name", "Test");
+  git(seed, "config", "user.email", "test@example.com");
+  git(seed, "config", "commit.gpgsign", "false");
+  commit(seed, "README.md", "hello\n", "init");
+  git(seed, "remote", "add", "origin", origin);
+  git(seed, "push", "-q", "origin", "main");
+  work = cloneOf(origin, "work");
+  other = cloneOf(origin, "other");
+  rootDir = join(tmp, "trees");
+});
+
+after(() => rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }));
+
+const registry = () => JSON.parse(readFileSync(join(process.env.PDZ_HOME, "worktrees.json"), "utf8"));
+const merged = () => true;
+const make = (task) => {
+  const res = createWorktree({ cwd: work, task, root: rootDir });
+  assert.equal(res.status, "ok", JSON.stringify(res));
+  return res;
+};
+const remove = (task, extra = {}) =>
+  removeWorktree({ cwd: work, task, isMerged: merged, safeIgnored: [], retries: 2, retryMs: 50, ...extra });
+
+test("create fetches first, so the worktree starts from the newest base", () => {
+  commit(other, "new.txt", "fresh\n", "add new");
+  git(other, "push", "-q", "origin", "main");
+  const res = make("fetch-first");
+  assert.equal(res.branch, "task/fetch-first");
+  assert.equal(res.base, "main");
+  assert.ok(existsSync(join(res.path, "new.txt")), "the commit pushed after the clone must be present");
+  assert.equal(git(res.path, "branch", "--show-current"), "task/fetch-first");
+  const entry = registry().find((e) => e.task === "fetch-first");
+  assert.equal(entry.path, res.path);
+  assert.equal(entry.branch, "task/fetch-first");
+  assert.equal(entry.base, "main");
+  assert.ok(entry.createdAt && entry.repo);
+  assert.match(git(work, "worktree", "list", "--porcelain"), /locked pdz task fetch-first/);
+  assert.equal(remove("fetch-first").status, "ok");
+});
+
+test("create refuses a duplicate task", () => {
+  make("dup");
+  const again = createWorktree({ cwd: work, task: "dup", root: rootDir });
+  assert.equal(again.status, "blocked");
+  assert.match(again.title, /already has a worktree/);
+  assert.equal(registry().filter((e) => e.task === "dup").length, 1);
+  assert.equal(remove("dup").status, "ok");
+});
+
+test("create refuses bad task names with a usage error", () => {
+  for (const bad of ["", "Bad", "-lead", "has space", "a/b", "x".repeat(42), "..", undefined]) {
+    assert.equal(createWorktree({ cwd: work, task: bad, root: rootDir }).status, "usage", String(bad));
+  }
+  assert.equal(createWorktree({ cwd: work, task: "x".repeat(41), root: rootDir }).status, "ok");
+  assert.equal(remove("x".repeat(41)).status, "ok");
+});
+
+test("create refuses when the base cannot be fetched", () => {
+  const res = createWorktree({ cwd: work, task: "no-base", base: "nope", root: rootDir });
+  assert.equal(res.status, "blocked");
+  assert.match(res.title, /Could not fetch origin\/nope/);
+  assert.equal(registry().some((e) => e.task === "no-base"), false);
+  assert.equal(existsSync(join(rootDir, "no-base")), false);
+});
+
+test("list shows entries of this repo and marks a missing folder", () => {
+  const res = make("listed");
+  let list = listWorktrees({ cwd: work });
+  assert.ok(list.entries.some((e) => e.task === "listed" && !e.missing));
+  rmSync(res.path, { recursive: true, force: true });
+  list = listWorktrees({ cwd: work });
+  assert.ok(list.entries.find((e) => e.task === "listed").missing);
+  assert.match(list.lines.find((l) => l.startsWith("listed")), /\(missing\)/);
+  git(work, "worktree", "unlock", res.path);
+  git(work, "worktree", "prune");
+  git(work, "branch", "-D", "task/listed");
+  writeFileSync(join(process.env.PDZ_HOME, "worktrees.json"), JSON.stringify(registry().filter((e) => e.task !== "listed")));
+});
+
+test("remove refuses an unknown task", () => {
+  assert.equal(remove("never-made").status, "blocked");
+});
+
+test("remove refuses a tracked file with uncommitted changes", () => {
+  const { path } = make("dirty");
+  writeFileSync(join(path, "README.md"), "changed\n");
+  const res = remove("dirty");
+  assert.equal(res.status, "blocked");
+  assert.match(res.reasons.join("\n"), /uncommitted or untracked/);
+  assert.ok(existsSync(path));
+  git(path, "checkout", "--", "README.md");
+  assert.equal(remove("dirty").status, "ok");
+});
+
+test("remove refuses an untracked file and names it", () => {
+  const { path } = make("untracked");
+  writeFileSync(join(path, "scratch.txt"), "x");
+  const res = remove("untracked");
+  assert.equal(res.status, "blocked");
+  assert.match(res.reasons.join("\n"), /scratch\.txt/);
+  assert.ok(existsSync(path));
+  rmSync(join(path, "scratch.txt"));
+  assert.equal(remove("untracked").status, "ok");
+});
+
+test("ignored files block unless they sit in a safe folder", () => {
+  const { path } = make("ignored");
+  writeFileSync(join(path, ".gitignore"), "dist/\nsecret.env\n");
+  git(path, "add", ".gitignore");
+  git(path, "commit", "-q", "-m", "ignore");
+  mkdirSync(join(path, "dist"));
+  writeFileSync(join(path, "dist", "out.js"), "x");
+  writeFileSync(join(path, "secret.env"), "x");
+
+  const blockedRes = remove("ignored", { safeIgnored: ["dist"] });
+  assert.equal(blockedRes.status, "blocked");
+  const text = blockedRes.reasons.join("\n");
+  assert.match(text, /secret\.env/);
+  assert.doesNotMatch(text, /dist/);
+  assert.ok(existsSync(path));
+
+  rmSync(join(path, "secret.env"));
+  assert.equal(remove("ignored", { safeIgnored: ["dist/"] }).status, "ok");
+  assert.equal(existsSync(path), false);
+});
+
+test("remove refuses when the pull request is not merged", () => {
+  const { path } = make("unmerged");
+  const res = remove("unmerged", { isMerged: () => false });
+  assert.equal(res.status, "blocked");
+  assert.match(res.reasons.join("\n"), /no merged pull request/);
+  assert.ok(existsSync(path));
+  // A failing GitHub lookup must block too, never pass.
+  const broken = remove("unmerged", {
+    isMerged: () => {
+      throw new Error("offline");
+    },
+  });
+  assert.equal(broken.status, "blocked");
+  assert.match(broken.reasons.join("\n"), /offline/);
+  assert.equal(remove("unmerged").status, "ok");
+});
+
+test("remove refuses when the registry path was changed", () => {
+  const a = make("path-a");
+  const b = make("path-b");
+  const file = join(process.env.PDZ_HOME, "worktrees.json");
+  const original = readFileSync(file, "utf8");
+  const edit = (task, patch) =>
+    writeFileSync(file, JSON.stringify(JSON.parse(original).map((e) => (e.task === task ? { ...e, ...patch } : e))));
+
+  // Points outside the worktree folder: the main checkout must never be deleted.
+  edit("path-a", { path: work });
+  let res = remove("path-a");
+  assert.equal(res.status, "blocked");
+  assert.match(res.reasons.join("\n"), /inside the worktree folder/);
+  assert.ok(existsSync(work));
+
+  // Points at another task's folder: the branch no longer matches.
+  edit("path-a", { path: b.path });
+  res = remove("path-a");
+  assert.equal(res.status, "blocked");
+  assert.match(res.reasons.join("\n"), /recorded branch/);
+  assert.ok(existsSync(b.path));
+
+  // A folder that is gone is refused, not silently dropped.
+  edit("path-a", { path: join(rootDir, "ghost") });
+  assert.equal(remove("path-a").status, "blocked");
+
+  writeFileSync(file, original);
+  assert.equal(remove("path-a").status, "ok");
+  assert.equal(remove("path-b").status, "ok");
+  assert.equal(existsSync(a.path), false);
+});
+
+test("remove refuses when the branch in the folder is not the recorded one", () => {
+  const { path } = make("switched");
+  git(path, "switch", "-q", "-c", "something-else");
+  const res = remove("switched");
+  assert.equal(res.status, "blocked");
+  assert.match(res.reasons.join("\n"), /recorded branch/);
+  git(path, "switch", "-q", "task/switched");
+  assert.equal(remove("switched").status, "ok");
+});
+
+test("dry run deletes nothing", () => {
+  const { path } = make("dry");
+  const res = remove("dry", { dryRun: true });
+  assert.equal(res.status, "ok");
+  assert.match(res.title, /dry run/);
+  assert.ok(existsSync(path));
+  assert.ok(registry().some((e) => e.task === "dry"));
+  assert.match(git(work, "branch", "--list", "task/dry"), /task\/dry/);
+  assert.equal(remove("dry").status, "ok");
+});
+
+test("remove succeeds when merged and clean: folder, branch and entry are gone", () => {
+  const { path } = make("done");
+  commit(path, "feature.txt", "work\n", "feature");
+  const res = remove("done");
+  assert.equal(res.status, "ok", JSON.stringify(res));
+  assert.equal(existsSync(path), false);
+  assert.equal(git(work, "branch", "--list", "task/done"), "");
+  assert.equal(registry().some((e) => e.task === "done"), false);
+  assert.doesNotMatch(git(work, "worktree", "list", "--porcelain"), /task\/done/);
+});
+
+test("parseStatus separates changes from ignored paths", () => {
+  const raw = ["?? new.txt", " M a.js", "!! dist/", "R  b.js", "old.js", ""].join("\0");
+  const { changes, ignored } = parseStatus(raw);
+  assert.deepEqual(ignored, ["dist/"]);
+  assert.equal(changes.length, 3);
+  assert.ok(changes.some((c) => c.includes("new.txt")));
+});
+
+test("unsafeIgnored matches folder prefixes only", () => {
+  assert.deepEqual(unsafeIgnored(["dist/", "dist/a.js", "distant/x"], ["dist"]), ["distant/x"]);
+  assert.deepEqual(unsafeIgnored(["build/"], ["dist", "build/"]), []);
+  assert.deepEqual(unsafeIgnored(["a.env"], []), ["a.env"]);
+});

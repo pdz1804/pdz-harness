@@ -1,0 +1,28 @@
+#!/usr/bin/env node
+import { EXIT, runMain } from "./lib/cli.mjs";
+
+const COMMANDS = {
+  "commit-msg": "Check a commit message: format, no tool attribution, no private data",
+  install: "Install, upgrade, uninstall or show the pdz skills for Claude Code and Codex",
+  "merge-gate": "Say whether a pull request may be merged",
+  page: "Build a reading page from Markdown, or check a page in light, dark and phone width",
+  "post-review": "Post a review with line comments to a pull request",
+  "private-check": "Refuse secrets, home folders and private words",
+  "repo-check": "List what a repo is missing from the standard",
+  "skill-check": "Check skill names, sizes, links and action owners",
+  worktree: "Create, list or remove task worktrees safely",
+};
+
+async function main(argv) {
+  const [cmd, ...rest] = argv;
+  if (!cmd || cmd === "help" || cmd === "--help" || !COMMANDS[cmd]) {
+    const width = Math.max(...Object.keys(COMMANDS).map((k) => k.length));
+    process.stdout.write("Usage: node scripts/pdz.mjs <command> [options]\n\n");
+    for (const [k, v] of Object.entries(COMMANDS)) process.stdout.write(`  ${k.padEnd(width)}  ${v}\n`);
+    return cmd && cmd !== "help" && cmd !== "--help" ? EXIT.USAGE : EXIT.OK;
+  }
+  const mod = await import(`./${cmd}.mjs`);
+  return mod.main(rest);
+}
+
+runMain(import.meta.url, main);

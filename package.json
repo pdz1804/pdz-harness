@@ -1,0 +1,14 @@
+{
+  "name": "pdz-harness",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Skills and scripts that take coding work from spec to tested release, for Claude Code and Codex",
+  "license": "MIT",
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "setup": "git config core.hooksPath .githooks",
+    "test": "node --test \"tests/*.test.mjs\"",
+    "check": "node scripts/pdz.mjs skill-check && node scripts/pdz.mjs private-check --all && node scripts/pdz.mjs repo-check && npm test"
+  }
+}

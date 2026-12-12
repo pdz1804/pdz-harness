@@ -1,0 +1,208 @@
+import assert from "node:assert/strict";
+import { readFileSync, writeFileSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import { makeGh } from "../scripts/lib/cli.mjs";
+import { buildReview, changedLines, main, parsePages, parsePatch, postReview, validateInput } from "../scripts/post-review.mjs";
+
+const SHA = "a".repeat(40);
+
+const PATCH = [
+  "@@ -1,4 +1,5 @@",
+  " keep one",
+  "-removed",
+  "+added one",
+  "+added two",
+  " keep two",
+  "@@ -20,2 +30,3 @@",
+  " ctx",
+  "+late add",
+  " tail",
+  "\\ No newline at end of file",
+].join("\n");
+
+const input = (over = {}) => ({
+  repo: "owner/name",
+  pr: 12,
+  commit: SHA,
+  verdict: "must-fix",
+  reviewer: "agent",
+  summary: "Looks risky.",
+  comments: [],
+  ...over,
+});
+
+// A fake gh: answers the three calls the script makes and records the rest.
+function fakeGh({ head = SHA, files = [{ filename: "src/a.js", patch: PATCH }], pages = null } = {}) {
+  const calls = [];
+  const runner = (_cmd, args) => {
+    calls.push(args);
+    if (args[0] === "pr" && args[1] === "view") return { code: 0, out: JSON.stringify({ headRefOid: head }), err: "" };
+    if (args[0] === "api" && args[1].endsWith("/files")) {
+      return { code: 0, out: pages ?? JSON.stringify(files), err: "" };
+    }
+    if (args[0] === "api" && args[1].endsWith("/reviews")) {
+      const file = args[args.indexOf("--input") + 1];
+      calls.posted = JSON.parse(readFileSync(file, "utf8"));
+      return { code: 0, out: JSON.stringify({ html_url: "https://example.com/r/1" }), err: "" };
+    }
+    return { code: 1, out: "", err: "unexpected" };
+  };
+  return { gh: makeGh(runner), calls };
+}
+
+test("parsePatch keeps added and context lines, drops deleted ones, handles several hunks", () => {
+  const set = parsePatch(PATCH);
+  assert.deepEqual([...set], [1, 2, 3, 4, 30, 31, 32]);
+  assert.equal(set.has(5), false);
+});
+
+test("parsePatch of an empty or missing patch is empty", () => {
+  assert.equal(parsePatch("").size, 0);
+  assert.equal(parsePatch(undefined).size, 0);
+});
+
+test("parsePages reads several arrays printed back to back", () => {
+  const rows = parsePages('[{"filename":"a","patch":"x ] [ y"}]\n[{"filename":"b"}]');
+  assert.deepEqual(rows.map((r) => r.filename), ["a", "b"]);
+});
+
+test("a comment inside the diff stays a line comment with a severity prefix", () => {
+  const { payload, moved } = buildReview(
+    input({ comments: [{ path: "src/a.js", line: 3, severity: "must-fix", body: "Wrong." }] }),
+    changedLines([{ filename: "src/a.js", patch: PATCH }]),
+  );
+  assert.equal(moved.length, 0);
+  assert.deepEqual(payload.comments, [{ path: "src/a.js", line: 3, side: "RIGHT", body: "**must-fix** Wrong." }]);
+  assert.equal(payload.event, "COMMENT");
+  assert.equal(payload.commit_id, SHA);
+});
+
+test("a comment outside the diff moves into the summary and still counts", () => {
+  const { payload, moved } = buildReview(
+    input({
+      comments: [
+        { path: "src/a.js", line: 3, severity: "must-fix", body: "In." },
+        { path: "src/a.js", line: 99, severity: "should-fix", body: "Out of range." },
+        { path: "src/other.js", line: 1, severity: "nit", body: "Not in the change." },
+      ],
+    }),
+    changedLines([{ filename: "src/a.js", patch: PATCH }]),
+  );
+  assert.equal(moved.length, 2);
+  assert.equal(payload.comments.length, 1);
+  assert.match(payload.body, /### Findings outside the changed lines/);
+  assert.match(payload.body, /`src\/a\.js:99`/);
+  assert.match(payload.body, /`src\/other\.js:1`/);
+  assert.match(payload.body, /1 must fix, 1 should fix, 1 nit\b/);
+});
+
+test("a multi-line comment carries start_line and start_side", () => {
+  const { payload } = buildReview(
+    input({ comments: [{ path: "src/a.js", line: 4, startLine: 2, severity: "nit", body: "Range." }] }),
+    changedLines([{ filename: "src/a.js", patch: PATCH }]),
+  );
+  assert.deepEqual(payload.comments[0], { path: "src/a.js", line: 4, side: "RIGHT", start_line: 2, start_side: "RIGHT", body: "**nit** Range." });
+});
+
+test("a range that crosses a gap between hunks moves to the summary", () => {
+  const { payload, moved } = buildReview(
+    input({ comments: [{ path: "src/a.js", line: 31, startLine: 3, severity: "nit", body: "Spans hunks." }] }),
+    changedLines([{ filename: "src/a.js", patch: PATCH }]),
+  );
+  assert.equal(moved.length, 1);
+  assert.equal(payload.comments.length, 0);
+});
+
+test("a single-line comment does not carry start_line", () => {
+  const { payload } = buildReview(
+    input({ comments: [{ path: "src/a.js", line: 3, startLine: 3, severity: "nit", body: "One." }] }),
+    changedLines([{ filename: "src/a.js", patch: PATCH }]),
+  );
+  assert.equal("start_line" in payload.comments[0], false);
+});
+
+test("more than 50 inline comments: the least severe overflow into More findings", () => {
+  const patch = `@@ -1,0 +1,60 @@\n${Array.from({ length: 60 }, (_, i) => `+l${i}`).join("\n")}`;
+  const sev = (i) => (i < 5 ? "must-fix" : i < 30 ? "should-fix" : "nit");
+  // Reverse the order so severity ranking, not input order, decides what is kept.
+  const comments = Array.from({ length: 60 }, (_, i) => ({ path: "a.js", line: i + 1, severity: sev(i), body: `c${i}` })).reverse();
+  const { payload, moved } = buildReview(input({ comments }), changedLines([{ filename: "a.js", patch }]));
+  assert.equal(payload.comments.length, 50);
+  assert.equal(moved.length, 10);
+  assert.equal(payload.comments.filter((c) => c.body.startsWith("**must-fix**")).length, 5);
+  assert.equal(payload.comments.filter((c) => c.body.startsWith("**should-fix**")).length, 25);
+  assert.equal(payload.comments.filter((c) => c.body.startsWith("**nit**")).length, 20);
+  const more = payload.body.split("### More findings")[1];
+  assert.equal(more.match(/^- \*\*nit\*\* `a\.js:\d+`/gm).length, 10);
+  assert.match(payload.body, /5 must fix, 25 should fix, 30 nits/);
+  assert.doesNotMatch(payload.body, /Findings outside the changed lines/);
+});
+
+test("the body ends with the verdict marker", () => {
+  const { payload } = buildReview(input({ verdict: "ready", reviewer: "bot" }), new Map());
+  assert.ok(payload.body.startsWith("Looks risky."));
+  assert.match(payload.body, /0 must fix, 0 should fix, 0 nits/);
+  assert.ok(payload.body.trimEnd().endsWith(`<!-- pdz-verdict: ready sha=${SHA} reviewer=bot -->`));
+});
+
+test("postReview posts one COMMENT review through a temp file", () => {
+  const { gh, calls } = fakeGh();
+  const res = postReview(input({ comments: [{ path: "src/a.js", line: 3, severity: "must-fix", body: "Wrong." }] }), { gh });
+  assert.equal(res.status, "ok");
+  assert.equal(calls.posted.event, "COMMENT");
+  assert.equal(calls.posted.comments.length, 1);
+  const post = calls.find((a) => a.includes("--method"));
+  assert.deepEqual(post.slice(0, 4), ["api", "repos/owner/name/pulls/12/reviews", "--method", "POST"]);
+});
+
+test("dry run prints the payload and posts nothing", () => {
+  const { gh, calls } = fakeGh();
+  const res = postReview(input(), { gh, dryRun: true });
+  assert.equal(res.status, "ok");
+  assert.ok(res.payload.body.includes("pdz-verdict"));
+  assert.equal(calls.some((a) => a.includes("--method")), false);
+});
+
+test("a stale head is refused and nothing is posted", () => {
+  const { gh, calls } = fakeGh({ head: "b".repeat(40) });
+  const res = postReview(input(), { gh });
+  assert.equal(res.status, "blocked");
+  assert.match(res.reasons[0], /head is now b{40}/);
+  assert.equal(calls.some((a) => a.includes("--method")), false);
+});
+
+test("a bad verdict, a missing sha and an empty summary are refused", () => {
+  assert.ok(validateInput(input({ verdict: "approved" })).some((e) => /verdict/.test(e)));
+  assert.ok(validateInput(input({ commit: "abc" })).some((e) => /commit/.test(e)));
+  assert.ok(validateInput(input({ commit: undefined })).some((e) => /commit/.test(e)));
+  assert.ok(validateInput(input({ summary: "  " })).some((e) => /summary/.test(e)));
+  const { gh, calls } = fakeGh();
+  const res = postReview(input({ verdict: "approved" }), { gh });
+  assert.equal(res.status, "usage");
+  assert.equal(calls.length, 0);
+});
+
+test("a good input has no errors; bad comment fields are named", () => {
+  assert.deepEqual(validateInput(input({ comments: [{ path: "a", line: 1, severity: "nit", body: "x" }] })), []);
+  const errs = validateInput(input({ comments: [{ path: "a", line: 0, severity: "huge", body: "" }] }));
+  assert.equal(errs.length, 3);
+});
+
+test("main exits 64 on an invalid review file", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "pdz-pr-"));
+  try {
+    const file = join(dir, "review.json");
+    writeFileSync(file, JSON.stringify(input({ verdict: "nope" })));
+    const write = process.stdout.write;
+    process.stdout.write = () => true;
+    try {
+      assert.equal(await main(["--input", file, "--dry-run"]), 64);
+    } finally {
+      process.stdout.write = write;
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

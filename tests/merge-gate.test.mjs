@@ -1,0 +1,470 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import { makeGh } from "../scripts/lib/cli.mjs";
+import { check, evaluate, gather, main, parseJsonStream } from "../scripts/merge-gate.mjs";
+
+const SHA = "a".repeat(40);
+const OLD = "b".repeat(40);
+const NOW = Date.parse("2026-12-12T12:00:00Z");
+const ago = (min) => new Date(NOW - min * 60_000).toISOString();
+const marker = (verdict = "ready", sha = SHA, reviewer = "agent") => `<!-- pdz-verdict: ${verdict} sha=${sha}${reviewer ? ` reviewer=${reviewer}` : ""} -->`;
+const cleanLog = Array.from({ length: 25 }, (_, i) => `2026-12-12T11:00:0${i % 10}Z step ${i} ok`).join("\n");
+const BOT = { trigger: "@helper review", login: "some-bot[bot]" };
+
+const run = (id, name, extra = {}) => ({ id, name, status: "completed", conclusion: "success", app: { slug: "github-actions" }, ...extra });
+
+// A pull request that passes every rule; each test spoils one thing.
+function good(over = {}) {
+  return {
+    pr: { number: 7, state: "OPEN", isDraft: false, headRefOid: SHA, baseRefName: "main", baseRefOid: OLD, mergeable: "MERGEABLE", author: { login: "author" }, url: "https://example.com/pr/7" },
+    compare: { behind_by: 0 },
+    checks: [run(1, "test"), run(2, "lint"), run(3, "gate")],
+    logs: { 1: cleanLog, 2: cleanLog, 3: cleanLog },
+    annotations: {},
+    threads: [],
+    reviews: [],
+    comments: [{ user: { login: "author" }, body: `Looks fine ${marker()}`, created_at: ago(30), html_url: "https://example.com/c/1" }],
+    headDate: ago(60),
+    config: { requiredChecks: ["test", "lint"], gateJob: "gate", skippable: {}, knownLogLines: [], humanApproval: false, reviewBot: false },
+    settings: {},
+    now: NOW,
+    ...over,
+  };
+}
+const withConfig = (c) => ({ config: { ...good().config, ...c } });
+const logOf = (...lines) => [...lines, ...Array.from({ length: 22 }, (_, i) => `line ${i}`)].join("\n");
+const has = (r, text) => assert.ok(r.reasons.some((x) => x.includes(text)), `expected a reason with "${text}", got: ${JSON.stringify(r.reasons)}`);
+
+test("all good gives ready and names the head", () => {
+  const r = evaluate(good());
+  assert.equal(r.status, "ready");
+  assert.deepEqual(r.reasons, []);
+  assert.equal(r.sha, SHA);
+});
+
+test("no config blocks", () => {
+  const r = evaluate(good({ config: null }));
+  assert.equal(r.status, "blocked");
+  has(r, "no .pdz/config.json: run pdz-setup");
+});
+
+test("pull request: draft, closed and conflicts block, unknown waits", () => {
+  const pr = good().pr;
+  has(evaluate(good({ pr: { ...pr, isDraft: true } })), "draft");
+  has(evaluate(good({ pr: { ...pr, state: "MERGED" } })), "not open");
+  has(evaluate(good({ pr: { ...pr, mergeable: "CONFLICTING" } })), "conflicts");
+  assert.equal(evaluate(good({ pr: { ...pr, mergeable: "UNKNOWN" } })).status, "unfinished");
+});
+
+test("a branch behind main blocks", () => {
+  const r = evaluate(good({ compare: { behind_by: 3 } }));
+  assert.equal(r.status, "blocked");
+  has(r, "3 commits behind main");
+});
+
+test("an empty required list blocks", () => {
+  const r = evaluate(good(withConfig({ requiredChecks: [] })));
+  assert.equal(r.status, "blocked");
+  has(r, "no required checks listed");
+});
+
+test("a missing check is unfinished before 10 minutes and blocked after", () => {
+  const checks = [run(1, "test")];
+  assert.equal(evaluate(good({ checks, headDate: ago(5) })).status, "unfinished");
+  const late = evaluate(good({ checks, headDate: ago(11) }));
+  assert.equal(late.status, "blocked");
+  has(late, '"lint" is missing');
+});
+
+test("the gate job is ignored, even when it fails", () => {
+  const checks = [run(1, "test"), run(2, "lint"), run(3, "gate", { conclusion: "failure", status: "in_progress" })];
+  assert.equal(evaluate(good({ checks })).status, "ready");
+});
+
+test("a running job is unfinished", () => {
+  const checks = [run(1, "test"), run(2, "lint", { status: "in_progress", conclusion: null })];
+  const r = evaluate(good({ checks }));
+  assert.equal(r.status, "unfinished");
+  has(r, "still running");
+});
+
+test("a failed job blocks, even one nobody required", () => {
+  const checks = [run(1, "test"), run(2, "lint"), run(4, "extra", { conclusion: "failure" })];
+  const r = evaluate(good({ checks, logs: { 1: cleanLog, 2: cleanLog, 4: cleanLog } }));
+  assert.equal(r.status, "blocked");
+  has(r, '"extra" failure');
+});
+
+test("a skipped job needs a reason in skippable", () => {
+  const checks = [run(1, "test"), run(2, "lint", { conclusion: "skipped" })];
+  const bad = evaluate(good({ checks }));
+  assert.equal(bad.status, "blocked");
+  has(bad, "skipped");
+  const ok = evaluate(good({ checks, ...withConfig({ skippable: { lint: "docs-only change" } }) }));
+  assert.equal(ok.status, "ready");
+});
+
+test("an error line in a log blocks", () => {
+  const r = evaluate(good({ logs: { 1: logOf("##[error]Process completed with exit code 1"), 2: cleanLog } }));
+  assert.equal(r.status, "blocked");
+  has(r, '"test": ##[error]');
+});
+
+test("the other problem patterns block", () => {
+  for (const line of ["##[warning]Node 18 is deprecated", "Traceback (most recent call last):", "ValueError: bad input", "Got an internal error", "2 flaky"]) {
+    const r = evaluate(good({ logs: { 1: logOf(line), 2: cleanLog } }));
+    assert.equal(r.status, "blocked", line);
+  }
+});
+
+test("a line a test causes on purpose passes", () => {
+  const r = evaluate(good({ logs: { 1: logOf("ValueError: boom (expected, a test causes this on purpose)"), 2: cleanLog } }));
+  assert.equal(r.status, "ready");
+});
+
+test("a known log line passes until its date and blocks after", () => {
+  const logs = { 1: logOf("##[warning]Node 20 actions are deprecated"), 2: cleanLog };
+  const known = (until) => withConfig({ knownLogLines: [{ pattern: "Node 20 actions are deprecated", reason: "upstream", until }] });
+  assert.equal(evaluate(good({ logs, ...known("2026-12-31") })).status, "ready");
+  assert.equal(evaluate(good({ logs, ...known("2026-12-12") })).status, "ready");
+  const expired = evaluate(good({ logs, ...known("2026-12-01") }));
+  assert.equal(expired.status, "blocked");
+  has(expired, "expired on 2026-12-01");
+  has(expired, "Node 20 actions are deprecated");
+});
+
+test("a short log blocks", () => {
+  const r = evaluate(good({ logs: { 1: "one\ntwo\n", 2: cleanLog } }));
+  assert.equal(r.status, "blocked");
+  has(r, "log too short to trust");
+});
+
+test("a log that cannot be read blocks with a next step", () => {
+  const r = evaluate(good({ logs: { 1: { error: "HTTP 403" }, 2: cleanLog } }));
+  assert.equal(r.status, "blocked");
+  has(r, "cannot read its log");
+  has(r, "approve the workflow run");
+});
+
+test("a warning annotation blocks and a notice does not", () => {
+  const warn = evaluate(good({ annotations: { 1: [{ annotation_level: "warning", message: "Deprecated thing", path: "a.yml", start_line: 4 }] } }));
+  assert.equal(warn.status, "blocked");
+  has(warn, "annotation (warning)");
+  assert.equal(evaluate(good({ annotations: { 1: [{ annotation_level: "notice", message: "fyi" }] } })).status, "ready");
+});
+
+test("at most 3 problem lines per job, each cut to 160 characters", () => {
+  const long = `##[error]${"x".repeat(400)}`;
+  const r = evaluate(good({ logs: { 1: logOf(long, "##[error]2", "##[error]3", "##[error]4", "##[error]5"), 2: cleanLog } }));
+  const mine = r.reasons.filter((x) => x.startsWith('job "test"'));
+  assert.equal(mine.length, 4);
+  assert.ok(mine.every((x) => x.length <= 160 + 'job "test": '.length));
+  has(r, "and 2 more");
+});
+
+test("an unresolved thread blocks, even an outdated one", () => {
+  const threads = [{ isResolved: false, isOutdated: true, path: "src/a.js", line: 12, comments: { nodes: [{ author: { login: "rev" }, body: "Must fix before merge: this leaks" }] } }];
+  const r = evaluate(good({ threads }));
+  assert.equal(r.status, "blocked");
+  has(r, "src/a.js:12 rev: Must fix before merge");
+  assert.equal(evaluate(good({ threads: [{ ...threads[0], isResolved: true }] })).status, "ready");
+});
+
+test("changes requested blocks until the same person approves", () => {
+  const cr = { user: { login: "rev" }, state: "CHANGES_REQUESTED", body: "", submitted_at: ago(20) };
+  assert.equal(evaluate(good({ reviews: [cr] })).status, "blocked");
+  const later = { user: { login: "rev" }, state: "APPROVED", body: "", submitted_at: ago(10) };
+  assert.equal(evaluate(good({ reviews: [cr, later] })).status, "ready");
+  const comment = { user: { login: "rev" }, state: "COMMENTED", body: "hm", submitted_at: ago(5) };
+  assert.equal(evaluate(good({ reviews: [cr, comment] })).status, "blocked");
+});
+
+test("humanApproval needs an approval from someone else", () => {
+  const cfg = withConfig({ humanApproval: true });
+  const own = { user: { login: "author" }, state: "APPROVED", body: "", submitted_at: ago(5) };
+  const botApproval = { user: { login: "some-bot[bot]", type: "Bot" }, state: "APPROVED", body: "", submitted_at: ago(5) };
+  const settings = { reviewBot: BOT };
+  assert.equal(evaluate(good({ ...cfg })).status, "blocked");
+  assert.equal(evaluate(good({ ...cfg, reviews: [own, botApproval], settings })).status, "blocked");
+  const other = { user: { login: "friend" }, state: "APPROVED", body: "", submitted_at: ago(5) };
+  assert.equal(evaluate(good({ ...cfg, reviews: [other] })).status, "ready");
+});
+
+test("no agent verdict blocks", () => {
+  const r = evaluate(good({ comments: [{ user: { login: "author" }, body: "looks fine to me", created_at: ago(5) }] }));
+  assert.equal(r.status, "blocked");
+  has(r, "no agent verdict");
+});
+
+test("an agent verdict for an old commit blocks", () => {
+  const r = evaluate(good({ comments: [{ user: { login: "author" }, body: marker("ready", OLD), created_at: ago(5) }] }));
+  assert.equal(r.status, "blocked");
+  has(r, "older commit");
+});
+
+test("the newest agent verdict wins, and must-fix blocks", () => {
+  const comments = [
+    { user: { login: "author" }, body: marker("ready"), created_at: ago(30) },
+    { user: { login: "author" }, body: marker("must-fix"), created_at: ago(10) },
+  ];
+  const r = evaluate(good({ comments }));
+  assert.equal(r.status, "blocked");
+  has(r, "must-fix");
+});
+
+test("a verdict in a review body counts", () => {
+  const reviews = [{ user: { login: "author" }, state: "COMMENTED", body: marker(), submitted_at: ago(5) }];
+  assert.equal(evaluate(good({ comments: [], reviews })).status, "ready");
+});
+
+test("a ready marker from a stranger is ignored and named", () => {
+  const comments = [{ user: { login: "stranger" }, body: marker(), created_at: ago(5) }];
+  const r = evaluate(good({ comments }));
+  assert.equal(r.status, "blocked");
+  has(r, "ignored a verdict from stranger: not a trusted reviewer");
+});
+
+test("a stranger cannot cancel a trusted verdict, only fail to supply one", () => {
+  const comments = [...good().comments, { user: { login: "stranger" }, body: marker("must-fix"), created_at: ago(1) }];
+  assert.equal(evaluate(good({ comments })).status, "ready");
+});
+
+test("a marker from a trusted reviewer in config or settings passes", () => {
+  const comments = [{ user: { login: "Friend" }, body: marker(), created_at: ago(5) }];
+  assert.equal(evaluate(good({ comments, ...withConfig({ trustedReviewers: ["friend"] }) })).status, "ready");
+  assert.equal(evaluate(good({ comments, settings: { trustedReviewers: ["friend"] } })).status, "ready");
+});
+
+test("an agent marker without reviewer=agent blocks", () => {
+  for (const reviewer of [null, "bot", "human"]) {
+    const comments = [{ user: { login: "author" }, body: marker("ready", SHA, reviewer), created_at: ago(5) }];
+    const r = evaluate(good({ comments }));
+    assert.equal(r.status, "blocked", String(reviewer));
+    has(r, "does not say reviewer=agent");
+  }
+});
+
+test("a bot marker that says reviewer=agent blocks", () => {
+  has(evaluate(botCase([ask(20), answer(10, marker("ready", SHA, "agent"))])), "not bot");
+});
+
+test("the bot's own verdict does not stand in for the agent's", () => {
+  const settings = { reviewBot: BOT };
+  const comments = [{ user: { login: "some-bot[bot]" }, body: marker(), created_at: ago(5) }];
+  const r = evaluate(good({ comments, settings }));
+  has(r, "no agent verdict");
+});
+
+const botCase = (comments, settings = { reviewBot: BOT }) => good({ ...withConfig({ reviewBot: true }), settings, comments: [...good().comments, ...comments] });
+const ask = (min) => ({ user: { login: "owner" }, body: BOT.trigger, created_at: ago(min) });
+const answer = (min, body) => ({ user: { login: BOT.login }, body, created_at: ago(min), html_url: "https://example.com/bot/1" });
+
+test("bot not yet asked blocks with the command to post", () => {
+  const r = evaluate(botCase([]));
+  assert.equal(r.status, "blocked");
+  has(r, "ask the bot: comment `@helper review`");
+});
+
+test("a trigger older than the head commit does not count", () => {
+  const r = evaluate(botCase([ask(120)]));
+  assert.equal(r.status, "blocked");
+  has(r, "ask the bot");
+});
+
+test("bot asked 5 minutes ago is unfinished", () => {
+  const r = evaluate(botCase([ask(5)]));
+  assert.equal(r.status, "unfinished");
+  has(r, "waiting for the bot (5 min)");
+});
+
+test("bot asked 40 minutes ago with no answer blocks", () => {
+  const r = evaluate(botCase([ask(40)]));
+  assert.equal(r.status, "blocked");
+  has(r, "no answer from the bot after 30 min");
+});
+
+test("a bot answer without a marker blocks and links the comment", () => {
+  const r = evaluate(botCase([ask(20), answer(10, "Looks good to me!")]));
+  assert.equal(r.status, "blocked");
+  has(r, "without a verdict line");
+  has(r, "https://example.com/bot/1");
+});
+
+test("a bot answer with a ready marker for the head passes", () => {
+  const r = evaluate(botCase([ask(20), answer(10, `All clear ${marker("ready", SHA, "bot")}`)]));
+  assert.equal(r.status, "ready");
+});
+
+test("a bot marker for an old commit or must-fix blocks", () => {
+  has(evaluate(botCase([ask(20), answer(10, marker("ready", OLD, "bot"))])), "older commit");
+  has(evaluate(botCase([ask(20), answer(10, marker("must-fix", SHA, "bot"))])), "bot verdict is must-fix");
+});
+
+test("a bot answer before the trigger does not count", () => {
+  const r = evaluate(botCase([answer(25, marker("ready", SHA, "bot")), ask(20)]));
+  assert.equal(r.status, "unfinished");
+});
+
+test("reviewBot set but no bot in the user settings blocks", () => {
+  const r = evaluate(botCase([ask(5)], {}));
+  assert.equal(r.status, "blocked");
+  has(r, "settings name none");
+});
+
+test("every reason is collected, not just the first", () => {
+  const r = evaluate(good({ pr: { ...good().pr, isDraft: true }, compare: { behind_by: 1 }, comments: [], ...withConfig({ requiredChecks: [] }) }));
+  assert.equal(r.status, "blocked");
+  assert.ok(r.reasons.length >= 4);
+});
+
+test("parseJsonStream reads glued pages and braces inside strings", () => {
+  const got = parseJsonStream('{"a":"}{"}{"b":[1,2]}[3][4]\n');
+  assert.deepEqual(got, [{ a: "}{" }, { b: [1, 2] }, [3], [4]]);
+  assert.deepEqual(parseJsonStream(""), []);
+  assert.throws(() => parseJsonStream('{"a":'));
+});
+
+// A fake gh: answers by the exact arguments, and records every call.
+function fakeGh(overrides = {}) {
+  const calls = [];
+  const pr = good().pr;
+  const table = {
+    "pr view 7 --json number,state,isDraft,headRefOid,baseRefName,baseRefOid,mergeable,author,url": JSON.stringify(pr),
+    "repo view --json nameWithOwner -q .nameWithOwner": "owner/repo\n",
+    [`api repos/owner/repo/compare/main...${SHA}`]: JSON.stringify({ behind_by: 0, ahead_by: 2 }),
+    [`api repos/owner/repo/commits/${SHA}`]: JSON.stringify({ commit: { committer: { date: ago(60) } } }),
+    // two pages glued together, as gh --paginate prints them
+    [`api --paginate repos/owner/repo/commits/${SHA}/check-runs?per_page=100`]:
+      JSON.stringify({ total_count: 3, check_runs: [run(1, "test"), run(3, "gate")] }) + JSON.stringify({ total_count: 3, check_runs: [run(2, "lint")] }),
+    "api repos/owner/repo/actions/jobs/1/logs": cleanLog,
+    "api repos/owner/repo/actions/jobs/2/logs": cleanLog,
+    "api --paginate repos/owner/repo/check-runs/1/annotations?per_page=100": "[]",
+    "api --paginate repos/owner/repo/check-runs/2/annotations?per_page=100": "[]",
+    "api --paginate repos/owner/repo/pulls/7/reviews?per_page=100": "[]",
+    "api --paginate repos/owner/repo/issues/7/comments?per_page=100": JSON.stringify([{ user: { login: "author" }, body: marker(), created_at: ago(30) }]),
+    "api graphql": JSON.stringify({ data: { repository: { pullRequest: { reviewThreads: { pageInfo: { hasNextPage: false }, nodes: [] } } } } }),
+    ...overrides,
+  };
+  const runner = (cmd, args) => {
+    calls.push(args.join(" "));
+    assert.equal(cmd, "gh");
+    const key = args[0] === "api" && args[1] === "graphql" ? "api graphql" : args.join(" ");
+    if (!(key in table)) return { code: 1, out: "", err: `no answer for: ${key}` };
+    const v = typeof table[key] === "function" ? table[key]() : table[key];
+    if (v instanceof Error) return { code: 1, out: "", err: v.message };
+    return { code: 0, out: v, err: "" };
+  };
+  return { gh: makeGh(runner), calls };
+}
+
+test("fetch layer: fills every input from gh and the result is ready", () => {
+  const { gh, calls } = fakeGh();
+  const config = good().config;
+  const inputs = gather({ gh, number: 7, config });
+  assert.equal(inputs.checks.length, 3);
+  assert.ok(!calls.some((c) => c.includes("jobs/3/logs")), "the gate job's log is never read");
+  const r = check({ gh, number: 7, config, settings: {}, now: NOW });
+  assert.equal(r.status, "ready");
+  assert.ok(calls.some((c) => c.startsWith("api graphql")));
+});
+
+test("fetch layer: an unreadable log becomes a block with a next step", () => {
+  const { gh } = fakeGh({ "api repos/owner/repo/actions/jobs/1/logs": new Error("HTTP 403: Resource not accessible") });
+  const r = check({ gh, number: 7, config: good().config, settings: {}, now: NOW });
+  assert.equal(r.status, "blocked");
+  has(r, "cannot read its log");
+});
+
+test("fetch layer: --repo is passed on to gh pr view", () => {
+  const { gh, calls } = fakeGh({
+    "pr view 7 --json number,state,isDraft,headRefOid,baseRefName,baseRefOid,mergeable,author,url --repo owner/repo": JSON.stringify(good().pr),
+  });
+  check({ gh, number: 7, repo: "owner/repo", config: good().config, settings: {}, now: NOW });
+  assert.ok(calls.some((c) => c.endsWith("--repo owner/repo")));
+  assert.ok(!calls.some((c) => c.startsWith("repo view")));
+});
+
+// main() reads the repo config from the current folder, so give it a real temporary repo.
+async function inTempRepo(config, fn) {
+  const dir = mkdtempSync(join(tmpdir(), "pdz-gate-"));
+  const prevCwd = process.cwd();
+  const prevHome = process.env.PDZ_HOME;
+  try {
+    const home = join(dir, "home");
+    mkdirSync(home);
+    process.env.PDZ_HOME = home;
+    const repo = join(dir, "repo");
+    mkdirSync(join(repo, ".pdz"), { recursive: true });
+    if (config) writeFileSync(join(repo, ".pdz", "config.json"), JSON.stringify(config));
+    assert.equal(spawnGitInit(repo), 0);
+    process.chdir(repo);
+    return await fn();
+  } finally {
+    process.chdir(prevCwd);
+    if (prevHome === undefined) delete process.env.PDZ_HOME;
+    else process.env.PDZ_HOME = prevHome;
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+const spawnGitInit = (cwd) => spawnSync("git", ["init", "-q"], { cwd, shell: false }).status;
+
+async function capture(fn) {
+  const write = process.stdout.write.bind(process.stdout);
+  let out = "";
+  process.stdout.write = (s) => ((out += s), true);
+  try {
+    return { code: await fn(), out };
+  } finally {
+    process.stdout.write = write;
+  }
+}
+
+test("main: no config file exits 1, a bad pr number exits 64", async () => {
+  await inTempRepo(null, async () => {
+    const { gh } = fakeGh();
+    const r = await capture(() => main(["--pr", "7", "--json"], { gh, now: () => NOW }));
+    assert.equal(r.code, 1);
+    assert.match(r.out, /run pdz-setup/);
+  });
+  assert.equal(await main(["--pr", "abc"]), 64);
+  assert.equal(await main([]), 64);
+});
+
+test("main: ready exits 0 and prints the exact merge command", async () => {
+  await inTempRepo(good().config, async () => {
+    const { gh } = fakeGh();
+    const r = await capture(() => main(["--pr", "7"], { gh, now: () => NOW }));
+    assert.equal(r.code, 0);
+    assert.match(r.out, new RegExp(`gh pr merge 7 --squash --match-head-commit ${SHA}`));
+  });
+});
+
+test("main: unfinished exits 2, and --wait polls until it settles", async () => {
+  await inTempRepo(good().config, async () => {
+    const running = JSON.stringify({ total_count: 2, check_runs: [run(1, "test"), run(2, "lint", { status: "in_progress", conclusion: null })] });
+    const key = `api --paginate repos/owner/repo/commits/${SHA}/check-runs?per_page=100`;
+    const first = fakeGh({ [key]: running });
+    const r1 = await capture(() => main(["--pr", "7"], { gh: first.gh, now: () => NOW }));
+    assert.equal(r1.code, 2);
+
+    // The job finishes after two looks; the fake clock moves 20 s per nap.
+    let clock = NOW;
+    let looks = 0;
+    const done = JSON.stringify({ total_count: 2, check_runs: [run(1, "test"), run(2, "lint")] });
+    const gh = fakeGh({ [key]: () => (++looks >= 3 ? done : running) }).gh;
+    const naps = [];
+    const r2 = await capture(() => main(["--pr", "7", "--wait", "5"], { gh, now: () => clock, sleep: async (t) => { naps.push(t); clock += t; } }));
+    assert.equal(r2.code, 0, r2.out);
+    assert.deepEqual(naps, [20_000, 20_000]);
+
+    // Never settles: gives up after the wait and still reports unfinished.
+    clock = NOW;
+    const stuck = fakeGh({ [key]: running });
+    const r3 = await capture(() => main(["--pr", "7", "--wait", "1"], { gh: stuck.gh, now: () => clock, sleep: async (t) => { clock += t; } }));
+    assert.equal(r3.code, 2);
+  });
+});

@@ -1,0 +1,119 @@
+import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { checkMessage } from "../scripts/commit-msg.mjs";
+import { scanText } from "../scripts/private-check.mjs";
+import { checkSkills } from "../scripts/skill-check.mjs";
+
+// Secrets are assembled at run time so this file never holds one.
+const fake = {
+  key: ["-----BEGIN", "RSA PRIVATE KEY-----"].join(" "),
+  token: `ghp_${"a1".repeat(18)}`,
+  home: ["C:", "Users", "alice", "repo"].join("\\"),
+  mac: `/Users/${"alice"}/code`,
+  email: `alice@${"corp"}.io`,
+  drive: `${"D"}:\\work\\x`,
+  link: `https://claude.ai/${"artifact"}/abc`,
+};
+
+test("private-check refuses secrets, home folders, drive paths, emails and private links", () => {
+  for (const [kind, value] of Object.entries(fake)) {
+    assert.equal(scanText(`x ${value} y`).length > 0, true, kind);
+  }
+});
+
+test("private-check accepts placeholders, CI paths and noreply addresses", () => {
+  const ok = [
+    "C:\\Users\\<name>\\.claude",
+    "/home/runner/work",
+    "123+someone@users.noreply.github.com",
+    "a@example.com",
+    "C:\\Program Files\\Git",
+    "see https://claude.ai for details",
+    "D:\\secret pdz-private-ok",
+  ];
+  for (const line of ok) assert.deepEqual(scanText(line), [], line);
+});
+
+test("private-check fails instead of reporting clean when git cannot list files", async () => {
+  const { main } = await import("../scripts/private-check.mjs");
+  const dir = mkdtempSync(join(tmpdir(), "nogit-"));
+  const cwd = process.cwd();
+  process.chdir(dir);
+  try {
+    await assert.rejects(() => main(["--all"]));
+  } finally {
+    process.chdir(cwd);
+  }
+});
+
+test("private-check refuses the owner's private words, ignoring case", () => {
+  assert.equal(scanText("Project Bluebird ships", { words: ["bluebird"] }).length, 1);
+  assert.equal(scanText("nothing here", { words: ["bluebird"] }).length, 0);
+  assert.equal(scanText("summary of sums", { words: ["su"] }).length, 0);
+  assert.equal(scanText("gift for Su.", { words: ["su"] }).length, 1);
+});
+
+const msg = (s) => `${s}\n`;
+
+test("commit-msg accepts a conventional message with the configured trailer", () => {
+  const trailer = "Name <1+n@users.noreply.github.com>";
+  assert.deepEqual(checkMessage(`feat(gate): read review threads\n\nBody.\n\nCo-authored-by: ${trailer}\n`, { coAuthor: trailer }), []);
+});
+
+test("commit-msg refuses a bad header, tool attribution, plan numbers and a missing trailer", () => {
+  assert.notDeepEqual(checkMessage(msg("Added stuff")), []);
+  assert.notDeepEqual(checkMessage(msg(`feat: x\n\nCo-Authored-By: Claude <bot@${"anthropic"}.com>`)), []);
+  assert.notDeepEqual(checkMessage(msg("feat: finish phase 3")), []);
+  assert.notDeepEqual(checkMessage(msg("feat: x"), { coAuthor: "N <1+n@users.noreply.github.com>" }), []);
+  assert.notDeepEqual(checkMessage(msg("feat: x\nno blank line")), []);
+  assert.notDeepEqual(checkMessage(msg(`feat: ${"a".repeat(67)}`)), [], "73 characters");
+  assert.deepEqual(checkMessage(msg(`feat: ${"a".repeat(66)}`)), [], "72 characters");
+  const t = "N <1+n@users.noreply.github.com>";
+  assert.notDeepEqual(checkMessage(`feat: x\n\nCo-authored-by: ${t}\nmore text\n`, { coAuthor: t }), [], "trailer not last");
+});
+
+function skill(dir, name, description, owns = "", extra = "") {
+  mkdirSync(join(dir, name), { recursive: true });
+  writeFileSync(
+    join(dir, name, "SKILL.md"),
+    `---\nname: ${name}\ndescription: ${description}\nmetadata:\n  owns: ${owns}\n---\n\n# ${name}\n${extra}\n`,
+  );
+}
+
+test("skill-check passes distinct skills that share out every action", () => {
+  const dir = mkdtempSync(join(tmpdir(), "skills-"));
+  skill(dir, "pdz-a", "Use when writing specs about products. Not for plans.", "spec");
+  skill(dir, "pdz-b", "Use when merging releases into production branches. Not for reviews.", "merge");
+  const { problems } = checkSkills(dir, { spec: "", merge: "" });
+  assert.deepEqual(problems, []);
+});
+
+test("skill-check refuses two owners, no owner, a wrong name, a missing link and look-alike descriptions", () => {
+  const dir = mkdtempSync(join(tmpdir(), "skills-"));
+  skill(dir, "pdz-a", "Use when reviewing pull requests carefully today. Not for merging.", "verdict", "[x](references/missing.md)");
+  skill(dir, "pdz-b", "Use when reviewing pull requests carefully again. Not for merging.", "verdict");
+  mkdirSync(join(dir, "pdz-c"));
+  writeFileSync(join(dir, "pdz-c", "SKILL.md"), "---\nname: other\ndescription: no trigger words\n---\n");
+  const text = checkSkills(dir, { verdict: "", merge: "" }).problems.join("\n");
+  for (const want of ['"verdict" has 2 owners', '"merge" has no owner', 'name "other"', "missing file", "% the same", '"Use when"', '"Not for"']) {
+    assert.match(text, new RegExp(want.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")), want);
+  }
+});
+
+test("pdz-setup's copy of the repo standard matches the spec", async () => {
+  const { readFileSync } = await import("node:fs");
+  const spec = readFileSync(new URL("../docs/specs/0002-repo-standard.md", import.meta.url), "utf8");
+  const copy = readFileSync(new URL("../skills/pdz-setup/references/standard.md", import.meta.url), "utf8");
+  assert.equal(copy.replace(/^<!--.*-->\r?\n/, ""), spec, "run: cp docs/specs/0002-repo-standard.md and re-add the first line");
+});
+
+test("every real skill passes skill-check", async () => {
+  const { readFileSync } = await import("node:fs");
+  const actions = JSON.parse(readFileSync(new URL("../skills/actions.json", import.meta.url), "utf8"));
+  const { problems, skills } = checkSkills(new URL("../skills", import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1"), actions);
+  assert.deepEqual(problems, []);
+  assert.ok(skills >= 6);
+});

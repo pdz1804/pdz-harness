@@ -1,0 +1,135 @@
+---
+name: pdz-cooking
+description: Use when planned work should become code - one task or several at once - ending in an open pull request that passes every check and review. Also use to answer review comments on your own pull request, and to remove a task's worktree after its merge was tested. Not for writing the spec or plan (pdz-spec, pdz-planning), judging a change (pdz-reviewing) or merging and releasing (pdz-shipping).
+license: MIT
+metadata:
+  owns: worktree commit
+  version: 0.1.0
+---
+
+# pdz-cooking
+
+Turns planned tasks into pull requests that are ready to merge. Each task gets its own worktree, its own tests and its own pull request. Nothing goes to the main branch directly.
+
+Below, `pdz <command>` means running the harness script. Its folder is `$PDZ_HOME` when set, otherwise `.pdz` in the home folder:
+- bash: `node "${PDZ_HOME:-$HOME/.pdz}/harness/scripts/pdz.mjs" <command>`
+- PowerShell: `node "$(if ($env:PDZ_HOME) { $env:PDZ_HOME } else { "$HOME/.pdz" })/harness/scripts/pdz.mjs" <command>`
+
+## Input
+
+- A plan in `plans/vX.Y.Z/plan.md` with tasks, or one task the user describes.
+- The repo's `.pdz/config.json`. If it is missing, run pdz-setup first.
+
+## Output
+
+- One open pull request per task, made from the repo's template, which `pdz merge-gate` calls ready.
+- Plan status updated: every task row and the plan's front matter.
+- After pdz-shipping hands back a passing table: the worktree and branch removed.
+
+## Stages
+
+Do the stages in order. Do not move to the next stage while its "Done when" is false.
+
+### 1. Context
+
+- Read the repo's `AGENTS.md`, the plan, the specs and decisions it links to, and the code the task touches.
+- If a fact is open, such as how a library behaves or what an API returns, find out: read the docs or the source, or run a small experiment. Write down what you relied on, with its source.
+
+Done when you can name the files to change, the tests to add, and how you will know it works.
+
+### 2. Plan
+
+- Use the plan's task if it exists.
+- Without a plan, a change that touches behaviour, a dependency, CI, settings or stored data goes through pdz-spec and pdz-planning first.
+- A **small change** (typo, wording, a doc fix, nothing that runs) needs no plan file: the pull request text is the plan.
+
+Done when every task has: the files it changes, what it depends on, its tests, and "done when".
+
+### 3. Split
+
+- List the tasks. Tasks that change the same file, or where one needs another's output, run one after the other. All others may run at the same time, at most three at once.
+- Shared contracts (types, schemas, API shapes) come first, in their own task.
+
+Done when you have a short table: task, files, depends on, runs with.
+
+### 4. Build
+
+For each task:
+
+1. `pdz worktree create <task> --base <main branch>` makes a fresh worktree from the fetched base. Work only inside it.
+2. Write the test first when the behaviour can be tested. For a bug, the first commit is a test that fails because of the bug; prove the cause before you change the code.
+3. Make the change in small steps. Follow the repo's patterns; add no abstraction that does not remove real complexity.
+4. Commit in small, working steps. Each message follows Conventional Commits and ends with the trailer from `~/.pdz/settings.json` (`coAuthor`). Do not add tool or AI attribution. Do not put plan, phase or finding numbers in messages, code, test names or migrations: say what changed.
+5. Never use `--no-verify`. If a hook fails, fix the cause.
+
+**Parallel tasks.** Give each task to its own fresh subagent: a Task agent in Claude Code, a subagent in Codex. Copy [the task brief](assets/task-brief.md) and fill it in. Each subagent works only in its worktree and only on its files. It ends with `Status: DONE | DONE_WITH_CONCERNS | BLOCKED | NEEDS_CONTEXT`. Treat BLOCKED and NEEDS_CONTEXT by changing the brief, never by sending the same brief again.
+
+Done when the task's tests pass in its worktree.
+
+### 5. Prove
+
+- Run every command on the repo's test map (`docs/architecture/tests.md`) on this computer, not only the fast ones.
+- Use the change the way a user would:
+  - start the real app (backend and frontend together when both exist) and click through the feature in a browser;
+  - or run the command line tool with real input.
+- Read the app's logs while you do it. An error you did not expect is a failure, even when the screen looks right.
+
+Done when the test map passes and the live run worked. Keep the evidence: commands, results, screenshots.
+
+### 6. Review
+
+- Ask pdz-reviewing to judge the branch against its base. The reviewer must be a fresh agent that did not write the code.
+- Fix every "must fix". Answer every other finding: fix it, or say why not.
+
+Done when the verdict is `ready` for the current commit.
+
+### 7. Pull request
+
+1. Push the branch.
+2. Open the pull request with the repo's template (`.github/pull_request_template.md`), or with [the default body](assets/pr-body.md) when the repo has none.
+3. Fill every section with facts from stages 5 and 6.
+4. Then post the review from stage 6 on the pull request (pdz-reviewing does this with `pdz post-review`), so the verdict is attached to the commit.
+
+Done when the pull request exists and carries a verdict for its head commit.
+
+### 8. Checks and reviewers
+
+- Wait with `pdz merge-gate --pr <n> --wait 30`. It reads every job, every log, every thread and every review. Read its reasons; do not judge from a green tick.
+- If the repo's config has `reviewBot: true`, comment the trigger from `~/.pdz/settings.json` (`reviewBot.trigger`) on the pull request.
+- The bot has 15 minutes to answer. If it has not, comment the trigger once more. After 30 minutes, report "no answer from the bot" to the owner and keep the pull request open. Silence is never approval.
+
+### 9. Fix loop
+
+For every reason the gate gives, and every comment:
+
+- **A failed job:** read its log and fix the cause. Never retry until it passes, and never mark a test as skipped to get green.
+- **A review comment:** fix it, or reply with the reason you will not. Then resolve the thread. One reply per comment.
+- After any code change, go back to stage 5. A new commit needs new checks, a new verdict and, when the repo names one, a new bot review.
+
+Stop and report to the owner when:
+- the same finding survives three fixes. The design may be wrong: say so.
+- a fix would change the spec.
+- a check cannot be read (permissions, a fork waiting for approval). Name the step a person must take.
+
+### 10. Hand over
+
+When `pdz merge-gate --pr <n>` exits 0, hand the pull request to pdz-shipping. Give it the pull request number and the head commit.
+
+### 11. Clean up
+
+After pdz-shipping returns a passing table:
+
+1. Run `pdz worktree remove <task>`.
+2. If it refuses, read why. It never deletes unmerged or uncommitted work. Fix the cause or report it; never force.
+3. Mark the task done in the plan, in its row and in the plan's status.
+
+## Rules that do not bend
+
+- No commit to the main branch, except the first commit of a new repo, when pdz-setup asks for it.
+- No `--no-verify`, no force push to a shared branch, no skipped or deleted test to get green.
+- No secrets, home folders or private names in any file or message. `pdz private-check` runs in the hooks.
+- Leave the app running at the end when the user tests it by hand, and say where it runs.
+
+## Report
+
+End with a short table: task, pull request, checks, verdict, bot, live test, worktree. Then one line per open problem.

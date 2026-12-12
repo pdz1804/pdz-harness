@@ -1,0 +1,346 @@
+import { parseArgs } from "node:util";
+import { EXIT, makeGh, print, runMain } from "./lib/cli.mjs";
+import { repoConfig, repoRoot, userSettings } from "./lib/settings.mjs";
+
+const MIN = 60_000;
+const MISSING_CHECK_MINUTES = 10;
+const BOT_SILENCE_MINUTES = 30;
+const MIN_LOG_LINES = 20;
+const MAX_PROBLEMS_PER_JOB = 3;
+const POLL_MS = 20_000;
+const EXPECTED_LINE = "expected, a test causes this on purpose";
+
+const PROBLEM_LINES = [
+  /##\[error\]/,
+  /##\[warning\]/,
+  /Traceback \(most recent call last\)/,
+  /\b\w+Error: /,
+  /internal error/i,
+  /\b\d+ flaky\b/,
+];
+
+const MARKER = /<!--\s*pdz-verdict:\s*(ready|must-fix|cannot-verify)((?:\s+[\w-]+=[\w.-]+)+)\s*-->/gi;
+
+const PR_FIELDS = "number,state,isDraft,headRefOid,baseRefName,baseRefOid,mergeable,author,url";
+
+const THREADS_QUERY =
+  "query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){reviewThreads(first:100){pageInfo{hasNextPage} nodes{isResolved isOutdated path line comments(first:1){nodes{author{login} body}}}}}}}";
+
+const flat = (s) => String(s ?? "").replace(/\s+/g, " ").trim();
+const cut = (s, n) => (flat(s).length > n ? `${flat(s).slice(0, n - 1)}…` : flat(s));
+const same = (a, b) => !!a && !!b && String(a).toLowerCase() === String(b).toLowerCase();
+const ms = (t) => (t instanceof Date ? t.getTime() : typeof t === "number" ? t : Date.parse(t));
+
+function lastVerdict(body) {
+  const all = [...String(body ?? "").matchAll(MARKER)];
+  if (!all.length) return null;
+  const m = all[all.length - 1];
+  const attrs = Object.fromEntries([...m[2].matchAll(/([\w-]+)=([\w.-]+)/g)].map((a) => [a[1].toLowerCase(), a[2].toLowerCase()]));
+  if (!/^[0-9a-f]{40}$/.test(attrs.sha ?? "")) return null;
+  return { verdict: m[1].toLowerCase(), sha: attrs.sha, reviewer: attrs.reviewer ?? null };
+}
+
+function patternRe(pattern) {
+  try {
+    return new RegExp(pattern);
+  } catch {
+    // A pattern that is not a regex still has to mean something: match it as plain text.
+    return new RegExp(String(pattern).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  }
+}
+
+// Pure: every input is already fetched, so tests need no network.
+export function evaluate({ pr, compare, checks = [], logs = {}, annotations = {}, threads = [], threadsTruncated = false, reviews = [], comments = [], headDate, config, settings = {}, now }) {
+  if (!config) return { status: "blocked", reasons: ["no .pdz/config.json: run pdz-setup"], sha: pr?.headRefOid ?? null };
+
+  const nowMs = ms(now);
+  const sha = String(pr.headRefOid).toLowerCase();
+  const headMs = ms(headDate);
+  const blocked = [];
+  const waiting = [];
+  const block = (m) => blocked.push(m);
+  const wait = (m) => waiting.push(m);
+  const bot = settings.reviewBot ?? null;
+  const botLogin = bot?.login ?? null;
+  const isBot = (login) => same(login, botLogin);
+
+  // 1. The pull request itself
+  if (pr.state !== "OPEN") block(`pull request is ${String(pr.state).toLowerCase()}, not open`);
+  if (pr.isDraft) block("pull request is a draft: mark it ready for review");
+  if (pr.mergeable === "CONFLICTING") block("pull request has merge conflicts: update the branch from main and fix them");
+  else if (pr.mergeable === "UNKNOWN") wait("GitHub has not worked out yet whether the branch merges: run again in a moment");
+
+  // 2. Up to date with the base branch
+  const behind = compare?.behind_by ?? 0;
+  if (behind > 0) block(`branch is ${behind} commit${behind === 1 ? "" : "s"} behind ${pr.baseRefName}: update it, then CI and review run again`);
+
+  // 3. Checks
+  const runs = checks.filter((r) => r.name !== config.gateJob);
+  const required = (config.requiredChecks ?? []).filter((n) => n !== config.gateJob);
+  if (!required.length) block("no required checks listed: add requiredChecks to .pdz/config.json");
+  for (const name of required) {
+    if (runs.some((r) => r.name === name)) continue;
+    if (nowMs - headMs < MISSING_CHECK_MINUTES * MIN) wait(`required check "${name}" has not started yet`);
+    else block(`required check "${name}" is missing after ${MISSING_CHECK_MINUTES} minutes: is the workflow wired to this branch?`);
+  }
+  const skippable = config.skippable ?? {};
+  for (const run of runs) {
+    if (run.status !== "completed") {
+      wait(`check "${run.name}" is still running`);
+      continue;
+    }
+    const c = run.conclusion;
+    if (c === "success" || c === "neutral") continue;
+    if (c === "skipped") {
+      if (!skippable[run.name]) block(`check "${run.name}" was skipped and the repo gives no reason: list it in skippable, or fix the workflow`);
+      continue;
+    }
+    block(`check "${run.name}" ${c}`);
+  }
+
+  // 4. Logs and annotations
+  const known = (config.knownLogLines ?? []).map((k) => {
+    const until = Date.parse(`${k.until}T23:59:59.999Z`);
+    return { ...k, re: patternRe(k.pattern), live: Number.isFinite(until) && until >= nowMs };
+  });
+  for (const k of known) if (!k.live) block(`known log line "${cut(k.pattern, 60)}" expired on ${k.until}: fix the cause, or renew it with a new date`);
+  const excused = (line) => line.includes(EXPECTED_LINE) || known.some((k) => k.live && k.re.test(line));
+
+  for (const run of runs) {
+    if (run.status !== "completed") continue;
+    const problems = [];
+    if (run.app?.slug === "github-actions" && run.conclusion !== "skipped") {
+      const log = logs[run.id];
+      if (log === undefined || log === null || typeof log !== "string") {
+        const why = log?.error ? ` (${cut(log.error, 100)})` : "";
+        block(`job "${run.name}": cannot read its log${why}: open the job in GitHub, or approve the workflow run if it is from a fork`);
+      } else {
+        const lines = log.split(/\r?\n/);
+        if (lines.length && lines[lines.length - 1] === "") lines.pop();
+        if (lines.length < MIN_LOG_LINES) problems.push(`log too short to trust (${lines.length} lines)`);
+        for (const line of lines) {
+          if (PROBLEM_LINES.some((re) => re.test(line)) && !excused(line)) problems.push(cut(line, 160));
+        }
+      }
+    }
+    for (const a of annotations[run.id] ?? []) {
+      if (a.annotation_level === "notice") continue;
+      if (excused(String(a.message ?? ""))) continue;
+      problems.push(cut(`annotation (${a.annotation_level}) ${a.path ?? ""}${a.start_line ? `:${a.start_line}` : ""} ${a.message ?? ""}`, 160));
+    }
+    for (const p of problems.slice(0, MAX_PROBLEMS_PER_JOB)) block(`job "${run.name}": ${p}`);
+    if (problems.length > MAX_PROBLEMS_PER_JOB) block(`job "${run.name}": and ${problems.length - MAX_PROBLEMS_PER_JOB} more problem line(s): read the log`);
+  }
+
+  // 5. Review threads: every one resolved, outdated or not
+  for (const t of threads) {
+    if (t.isResolved) continue;
+    const first = t.comments?.nodes?.[0];
+    const where = t.path ? `${t.path}${t.line ? `:${t.line}` : ""}` : "(no file)";
+    block(`unresolved thread ${where} ${first?.author?.login ?? "unknown"}: ${cut(first?.body, 100)}`);
+  }
+  if (threadsTruncated) block("more than 100 review threads: resolve some, then run again");
+
+  // 5b. Reviews: the latest verdict of each person counts
+  const latest = new Map();
+  for (const r of [...reviews].sort((a, b) => ms(a.submitted_at) - ms(b.submitted_at))) {
+    if (!["APPROVED", "CHANGES_REQUESTED", "DISMISSED"].includes(r.state)) continue;
+    latest.set(String(r.user?.login).toLowerCase(), r);
+  }
+  for (const [login, r] of latest) if (r.state === "CHANGES_REQUESTED") block(`${login} requested changes: fix them, then ask for another review`);
+  if (config.humanApproval) {
+    const ok = [...latest.entries()].some(([login, r]) => r.state === "APPROVED" && r.user?.type !== "Bot" && !same(login, pr.author?.login) && !isBot(login));
+    if (!ok) block("no approval from another person: ask someone other than the author to approve");
+  }
+
+  // 6. Verdicts hidden in comments and review bodies
+  const items = [
+    ...comments.map((c) => ({ author: c.user?.login, body: c.body ?? "", at: ms(c.created_at), url: c.html_url })),
+    ...reviews.map((r) => ({ author: r.user?.login, body: r.body ?? "", at: ms(r.submitted_at), url: r.html_url })),
+  ];
+  const judge = (who, found, where) => {
+    if (found.sha !== sha) block(`${who} verdict is for an older commit ${found.sha.slice(0, 7)}: ask for a new one on ${sha.slice(0, 7)}`);
+    else if (found.verdict !== "ready") block(`${who} verdict is ${found.verdict}${where ? `: ${where}` : ""}`);
+  };
+
+  // Anyone can comment, so a verdict counts only from the author or a listed reviewer, and only when it says it is the agent's.
+  const trusted = [pr.author?.login, ...(config.trustedReviewers ?? []), ...(settings.trustedReviewers ?? [])].filter(Boolean);
+  const ignored = [];
+  const valid = [];
+  for (const i of items) {
+    if (isBot(i.author)) continue;
+    const found = lastVerdict(i.body);
+    if (!found) continue;
+    if (!trusted.some((t) => same(t, i.author))) ignored.push(`ignored a verdict from ${i.author}: not a trusted reviewer`);
+    else if (found.reviewer !== "agent") ignored.push(`ignored a verdict from ${i.author}: it does not say reviewer=agent`);
+    else valid.push({ ...i, found });
+  }
+  const agent = valid.sort((a, b) => b.at - a.at)[0];
+  if (!agent) {
+    block("no agent verdict: run the review and post its pdz-verdict line (with reviewer=agent) from the author's account or a trusted reviewer");
+    for (const m of new Set(ignored)) block(m);
+  } else judge("agent", agent.found, agent.url);
+
+  if (config.reviewBot) {
+    if (!bot?.trigger || !bot?.login) {
+      block("repo wants a review bot but your settings name none: set reviewBot.trigger and reviewBot.login in your pdz settings");
+    } else {
+      const trigger = comments
+        .filter((c) => !isBot(c.user?.login) && String(c.body ?? "").includes(bot.trigger) && ms(c.created_at) > headMs)
+        .sort((a, b) => ms(b.created_at) - ms(a.created_at))[0];
+      if (!trigger) {
+        block(`ask the bot: comment \`${bot.trigger}\``);
+      } else {
+        const asked = ms(trigger.created_at);
+        const answer = items
+          .filter((i) => isBot(i.author) && i.at > asked && i.body.trim())
+          .sort((a, b) => b.at - a.at)[0];
+        const minutes = Math.floor((nowMs - asked) / MIN);
+        if (answer) {
+          const found = lastVerdict(answer.body);
+          if (!found) block(`the bot answered without a verdict line: read its comment ${answer.url ?? ""}`.trim());
+          else if (found.reviewer && found.reviewer !== "bot") block(`the bot's verdict says reviewer=${found.reviewer}, not bot: read its comment ${answer.url ?? ""}`.trim());
+          else judge("bot", found, answer.url);
+        } else if (minutes < BOT_SILENCE_MINUTES) {
+          wait(`waiting for the bot (${minutes} min)${minutes >= 15 ? `: ask once more with \`${bot.trigger}\`` : ""}`);
+        } else {
+          block(`no answer from the bot after ${BOT_SILENCE_MINUTES} min: the owner decides`);
+        }
+      }
+    }
+  }
+
+  const status = blocked.length ? "blocked" : waiting.length ? "unfinished" : "ready";
+  return { status, reasons: [...blocked, ...waiting], blocked, unfinished: waiting, sha };
+}
+
+// gh --paginate glues the pages together with no separator: read each JSON value on its own.
+export function parseJsonStream(text) {
+  const out = [];
+  let depth = 0;
+  let start = -1;
+  let inStr = false;
+  let esc = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (inStr) {
+      if (esc) esc = false;
+      else if (c === "\\") esc = true;
+      else if (c === '"') inStr = false;
+      continue;
+    }
+    if (c === '"') inStr = true;
+    else if (c === "{" || c === "[") {
+      if (depth === 0) start = i;
+      depth++;
+    } else if (c === "}" || c === "]") {
+      depth--;
+      if (depth < 0) throw new Error("gh printed JSON that cannot be read");
+      if (depth === 0) {
+        out.push(JSON.parse(text.slice(start, i + 1)));
+        start = -1;
+      }
+    }
+  }
+  if (depth !== 0) throw new Error("gh printed JSON that stops half way");
+  return out;
+}
+
+const pages = (gh, path) => parseJsonStream(gh.text(["api", "--paginate", path])).flatMap((p) => (Array.isArray(p) ? p : [p]));
+
+// Fills evaluate()'s inputs from GitHub. A log that cannot be read is kept as {error}, so evaluate can say what to do.
+export function gather({ gh, number, repo, config }) {
+  const flag = repo ? ["--repo", repo] : [];
+  const pr = gh.json(["pr", "view", String(number), "--json", PR_FIELDS, ...flag]);
+  const slug = repo ?? gh.text(["repo", "view", "--json", "nameWithOwner", "-q", ".nameWithOwner"]).trim();
+  const [owner, name] = slug.split("/");
+  const api = `repos/${slug}`;
+  const sha = pr.headRefOid;
+
+  const compare = gh.json(["api", `${api}/compare/${pr.baseRefName}...${sha}`]);
+  const headDate = gh.json(["api", `${api}/commits/${sha}`]).commit.committer.date;
+  const checks = pages(gh, `${api}/commits/${sha}/check-runs?per_page=100`).flatMap((p) => p.check_runs ?? []);
+
+  const logs = {};
+  const annotations = {};
+  for (const run of checks) {
+    if (run.name === config.gateJob || run.status !== "completed") continue;
+    if (run.app?.slug === "github-actions" && run.conclusion !== "skipped") {
+      try {
+        logs[run.id] = gh.text(["api", `${api}/actions/jobs/${run.id}/logs`]);
+      } catch (e) {
+        logs[run.id] = { error: e.message };
+      }
+    }
+    annotations[run.id] = pages(gh, `${api}/check-runs/${run.id}/annotations?per_page=100`);
+  }
+
+  const data = gh.graphql(THREADS_QUERY, { owner, name, number: Number(number) });
+  const rt = data?.repository?.pullRequest?.reviewThreads ?? {};
+  const threads = rt.nodes ?? [];
+  const reviews = pages(gh, `${api}/pulls/${number}/reviews?per_page=100`);
+  const comments = pages(gh, `${api}/issues/${number}/comments?per_page=100`);
+
+  return { pr, compare, headDate, checks, logs, annotations, threads, threadsTruncated: !!rt.pageInfo?.hasNextPage, reviews, comments };
+}
+
+export function check({ gh, number, repo, config, settings, now = Date.now() }) {
+  if (!config) return evaluate({ pr: null, config: null });
+  return evaluate({ ...gather({ gh, number, repo, config }), config, settings, now });
+}
+
+const sleep = (t) => new Promise((r) => setTimeout(r, t));
+
+export async function main(argv, deps = {}) {
+  let values;
+  try {
+    ({ values } = parseArgs({
+      args: argv,
+      options: { pr: { type: "string" }, repo: { type: "string" }, json: { type: "boolean" }, wait: { type: "string" } },
+    }));
+  } catch (e) {
+    process.stderr.write(`${e.message}\n`);
+    return EXIT.USAGE;
+  }
+  if (!/^[1-9]\d*$/.test(values.pr ?? "")) {
+    process.stderr.write("Usage: merge-gate --pr <number> [--repo owner/name] [--json] [--wait <minutes>]\n");
+    return EXIT.USAGE;
+  }
+  const waitMin = values.wait === undefined ? 0 : Number(values.wait);
+  if (!Number.isFinite(waitMin) || waitMin < 0) {
+    process.stderr.write("--wait needs a number of minutes\n");
+    return EXIT.USAGE;
+  }
+
+  const gh = deps.gh ?? makeGh();
+  const nowFn = deps.now ?? Date.now;
+  const nap = deps.sleep ?? sleep;
+  const config = repoConfig(repoRoot());
+  const settings = userSettings();
+  const started = nowFn();
+
+  let result;
+  for (;;) {
+    result = check({ gh, number: values.pr, repo: values.repo, config, settings, now: nowFn() });
+    if (result.status !== "unfinished" || nowFn() - started >= waitMin * MIN) break;
+    process.stderr.write(`still waiting (${result.reasons.length} open): next look in ${POLL_MS / 1000} s\n`);
+    await nap(POLL_MS);
+  }
+
+  const merge = result.status === "ready" ? `gh pr merge ${values.pr} --squash --match-head-commit ${result.sha}` : undefined;
+  const titles = { ready: "may be merged now", blocked: "do not merge", unfinished: "not finished yet" };
+  print(
+    {
+      status: result.status,
+      title: titles[result.status],
+      lines: [...(result.sha ? [`head ${result.sha}`] : []), ...(merge ? [`run: ${merge}`] : [])],
+      reasons: result.reasons,
+      sha: result.sha,
+      ...(merge ? { merge } : {}),
+    },
+    values.json,
+  );
+  return { ready: EXIT.OK, blocked: EXIT.BLOCKED, unfinished: EXIT.UNFINISHED }[result.status];
+}
+
+runMain(import.meta.url, main);

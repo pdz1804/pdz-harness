@@ -1,0 +1,11 @@
+{
+  "kind": "app",
+  "requiredChecks": ["backend", "frontend", "e2e", "secrets", "dependencies", "workflows"],
+  "gateJob": "gate",
+  "skippable": {},
+  "knownLogLines": [],
+  "humanApproval": false,
+  "reviewBot": false,
+  "worktreeSafeIgnored": ["node_modules/", "dist/", "build/", ".venv/", "__pycache__/", "coverage/"],
+  "testMap": "docs/architecture/tests.md"
+}

@@ -1,0 +1,4 @@
+#!/bin/sh
+# Fast checks only, so nobody is tempted to skip them.
+node scripts/pdz.mjs private-check --staged || exit 1
+node scripts/pdz.mjs skill-check || exit 1

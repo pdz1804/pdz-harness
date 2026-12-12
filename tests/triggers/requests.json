@@ -1,0 +1,159 @@
+{
+  "_how": "Before a release, give each request to Claude Code and to Codex in a repo where the pdz skills are installed, and ask which skill it would use. 'use' must pick the skill; 'avoid' must pick another skill or none. Target: 95% right in both tools.",
+  "pdz-setup": {
+    "use": [
+      "set up this new repo properly with CI and hooks",
+      "our repo has no CI, add tests and a gate job",
+      "bring this old project up to our standard",
+      "add branch protection and a pull request template",
+      "add secret scanning and dependabot to this repo",
+      "start a new python library repo from scratch",
+      "the pre-commit hook is too slow, fix the hooks",
+      "make CI shard the browser tests, they take 12 minutes",
+      "add an AGENTS.md and decisions folder to this repo",
+      "check what this repo is missing from the standard"
+    ],
+    "avoid": [
+      "add a login page to the app",
+      "the CI job failed on my pull request, fix the test",
+      "write a spec for the export feature",
+      "plan the next release",
+      "review my pull request",
+      "merge PR 12",
+      "release version 1.2.0",
+      "what does this repo do",
+      "rename this function everywhere",
+      "fix the flaky test in test_api.py"
+    ]
+  },
+  "pdz-spec": {
+    "use": [
+      "write a spec for team sharing",
+      "turn this idea into user stories",
+      "what exactly should the export feature do",
+      "pin down the scope of offline mode before we plan it",
+      "update the search spec, we dropped fuzzy matching",
+      "who is this feature for and what is out of scope",
+      "write acceptance criteria for password reset",
+      "draft a feature spec from this issue",
+      "the spec for billing needs a new story for refunds",
+      "describe what we are building for the mobile app"
+    ],
+    "avoid": [
+      "plan the tasks for the export feature",
+      "build the export feature",
+      "review the export pull request",
+      "set up CI",
+      "release the export feature",
+      "which database should we use",
+      "fix the export bug",
+      "merge the spec pull request",
+      "explain how export works today",
+      "split this plan into issues"
+    ]
+  },
+  "pdz-planning": {
+    "use": [
+      "plan the next release",
+      "break the export spec into tasks",
+      "which tasks can run in parallel",
+      "write a decision record for choosing SQLite",
+      "update the plan status, tasks 1 and 2 are done",
+      "what version should this go in",
+      "make a build plan with risks and rollback",
+      "create github issues for each task in the plan",
+      "we need an ADR for switching to pnpm",
+      "plan how to migrate the database safely"
+    ],
+    "avoid": [
+      "write the user stories",
+      "implement task 3",
+      "review this plan's pull request",
+      "merge it",
+      "set up branch protection",
+      "fix the failing build",
+      "release 0.4.0",
+      "write the spec for notifications",
+      "test the deployed site",
+      "answer the review comments"
+    ]
+  },
+  "pdz-cooking": {
+    "use": [
+      "implement the plan",
+      "build tasks 2 and 3 in parallel",
+      "fix this bug and open a pull request",
+      "address the review comments on my PR",
+      "CI failed on my pull request, get it green",
+      "do task 4 from the plan",
+      "make the change and open a PR",
+      "the bot left comments, handle them",
+      "clean up the worktree for the merged task",
+      "add the export button as planned"
+    ],
+    "avoid": [
+      "merge PR 7",
+      "review PR 7",
+      "write a spec",
+      "plan the release",
+      "set up CI for a new repo",
+      "tag and publish 1.0.0",
+      "is this pull request ready to merge",
+      "roll back the last deploy",
+      "write a decision record",
+      "what does this function do"
+    ]
+  },
+  "pdz-reviewing": {
+    "use": [
+      "review PR 14",
+      "review my local changes before I commit",
+      "re-review after my fixes",
+      "is this branch correct",
+      "check this diff for security problems",
+      "give a verdict on this pull request",
+      "review the changes on feature/export",
+      "find bugs in what I just changed",
+      "act as the review bot for this pull request",
+      "look over this PR and comment on the lines"
+    ],
+    "avoid": [
+      "fix the review comments",
+      "merge PR 14",
+      "review our whole architecture",
+      "write the spec",
+      "plan the release",
+      "set up the repo",
+      "release it",
+      "implement the feature",
+      "explain this codebase",
+      "update the changelog"
+    ]
+  },
+  "pdz-shipping": {
+    "use": [
+      "merge PR 9",
+      "release version 2.1.0",
+      "ship it",
+      "deploy the merged main to production",
+      "tag and publish the release",
+      "the release is broken, roll it back",
+      "test the released installer",
+      "merge when it is ready",
+      "publish the new version with release notes",
+      "check the deployed site after the merge"
+    ],
+    "avoid": [
+      "open a pull request",
+      "review the pull request",
+      "fix the failing test",
+      "write release plan tasks",
+      "set up release workflow in CI",
+      "write the spec",
+      "implement the feature",
+      "answer comments",
+      "what changed since last release",
+      "create the repo"
+    ]
+  }
+}
