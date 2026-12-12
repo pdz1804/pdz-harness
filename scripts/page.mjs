@@ -381,18 +381,19 @@ export function chromeCandidates(env = process.env, platform = process.platform)
   return ["/usr/bin/google-chrome", "/usr/bin/google-chrome-stable", "/usr/bin/chromium", "/usr/bin/chromium-browser", "/usr/bin/microsoft-edge", "/snap/bin/chromium"];
 }
 
-function onPath(name, env, platform) {
+function onPath(name, env, platform, exists) {
   const dirs = (env.PATH || env.Path || "").split(delimiter).filter(Boolean);
   const exts = platform === "win32" ? (env.PATHEXT || ".EXE").split(";").filter(Boolean) : [""];
-  for (const d of dirs) for (const x of exts) if (existsSync(join(d, name + x))) return join(d, name + x);
+  for (const d of dirs) for (const x of exts) if (exists(join(d, name + x))) return join(d, name + x);
   return null;
 }
 
-export function findChrome(env = process.env, platform = process.platform) {
-  if (env.PDZ_CHROME && existsSync(env.PDZ_CHROME)) return env.PDZ_CHROME;
-  for (const p of chromeCandidates(env, platform)) if (existsSync(p)) return p;
+// `exists` is injectable so tests do not depend on which browsers the machine has installed.
+export function findChrome(env = process.env, platform = process.platform, exists = existsSync) {
+  if (env.PDZ_CHROME && exists(env.PDZ_CHROME)) return env.PDZ_CHROME;
+  for (const p of chromeCandidates(env, platform)) if (exists(p)) return p;
   for (const n of ["google-chrome", "chromium", "chromium-browser", "msedge"]) {
-    const p = onPath(n, env, platform);
+    const p = onPath(n, env, platform, exists);
     if (p) return p;
   }
   return null;

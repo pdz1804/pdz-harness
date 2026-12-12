@@ -182,9 +182,13 @@ describe("chrome lookup", () => {
   test("PDZ_CHROME wins, and an empty search finds nothing", () => {
     const fake = join(tmp, "fake-chrome");
     writeFileSync(fake, "");
-    assert.equal(findChrome({ PDZ_CHROME: fake, PATH: "" }, "linux"), fake);
-    assert.equal(findChrome({ PATH: join(tmp, "nowhere") }, "linux"), null);
-    assert.equal(findChrome({ PATH: tmp }, "linux"), null);
+    const onlyTmp = (p) => p.startsWith(tmp) && existsSync(p);
+    assert.equal(findChrome({ PDZ_CHROME: fake, PATH: "" }, "linux", onlyTmp), fake);
+    assert.equal(findChrome({ PATH: join(tmp, "nowhere") }, "linux", onlyTmp), null);
+    assert.equal(findChrome({ PATH: tmp }, "linux", onlyTmp), null);
+    const browser = join(tmp, "chromium");
+    writeFileSync(browser, "");
+    assert.equal(findChrome({ PATH: tmp }, "linux", onlyTmp), browser);
   });
 
   test("the theme and checker are injected into a copy", () => {
