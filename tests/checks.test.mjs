@@ -1,6 +1,6 @@
 import "./git-env.mjs";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -117,4 +117,13 @@ test("every real skill passes skill-check", async () => {
   const { problems, skills } = checkSkills(new URL("../skills", import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1"), actions);
   assert.deepEqual(problems, []);
   assert.ok(skills >= 6);
+});
+
+test("every test file clears git's hook variables before anything else", () => {
+  // Without it, a test run from a git hook acts on the outer repo: it once made a real clone bare.
+  const dir = join(import.meta.dirname);
+  for (const name of readdirSync(dir).filter((f) => f.endsWith(".test.mjs"))) {
+    const first = readFileSync(join(dir, name), "utf8").split(/\r?\n/)[0];
+    assert.equal(first, 'import "./git-env.mjs";', `${name} must start with import "./git-env.mjs";`);
+  }
 });
