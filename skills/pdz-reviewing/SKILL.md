@@ -96,7 +96,7 @@ For every must-fix and should-fix finding:
 - Then a second agent, or you in a second pass, tries to prove it wrong. If it cannot be triggered, drop it, or lower it to a question in the summary.
 - Run experiments in a copy under a temporary folder, never in the worktree under review. Never export `GIT_*` variables in a shell that touches a real repo: git then acts on that repo, whatever folder you are in.
 
-A finding with no line and no trigger is not posted. A problem that belongs to no changed line, such as a missing test or a deleted safeguard, goes into the summary with the file it concerns, and can still be must-fix.
+A finding with no line and no trigger is not posted. A problem that belongs to no changed line, such as a missing test, a caller that was not updated or a deleted safeguard, still goes into `comments` with the closest real line of the file it concerns, and can still be must-fix. `post-review` moves it into a "Findings outside the changed lines" section and counts it, so the count line and the findings table agree. Do not write it into the summary by hand.
 
 ### 5. Write
 

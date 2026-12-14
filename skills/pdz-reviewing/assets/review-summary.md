@@ -22,7 +22,11 @@
 | Should fix | <n> | <file:line, ...> |
 | Nit | <n> | |
 
-<Findings with no changed line of their own go here, in the line comment format.>
+<Findings with no changed line of their own are added below by `pdz post-review`; list them in `comments`, not here.>
+
+### Answers to the questions asked
+
+<Only when the person who asked for the review named questions: one line each, with what you ran or read to answer it. Leave the section out otherwise.>
 
 ### Not checked
 
