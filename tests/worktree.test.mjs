@@ -257,6 +257,17 @@ test("parseStatus separates changes from ignored paths", () => {
   assert.ok(changes.some((c) => c.includes("new.txt")));
 });
 
+test("a safe name without an inner slash matches at any depth, like .gitignore", () => {
+  const ignored = ["backend/.venv/", "frontend/node_modules/", "backend/src/app/__pycache__/", "backend/.coverage", "backend/secret.env"];
+  assert.deepEqual(unsafeIgnored(ignored, [".venv/", "node_modules/", "__pycache__/", ".coverage"]), ["backend/secret.env"]);
+});
+
+test("a safe entry with an inner slash is anchored to the repo root", () => {
+  assert.deepEqual(unsafeIgnored(["backend/dist/", "frontend/dist/"], ["frontend/dist/"]), ["backend/dist/"]);
+  // A trailing-slash entry names a folder, so a file of that name is not covered.
+  assert.deepEqual(unsafeIgnored(["src/dist"], ["dist/"]), ["src/dist"]);
+});
+
 test("unsafeIgnored matches folder prefixes only", () => {
   assert.deepEqual(unsafeIgnored(["dist/", "dist/a.js", "distant/x"], ["dist"]), ["distant/x"]);
   assert.deepEqual(unsafeIgnored(["build/"], ["dist", "build/"]), []);
