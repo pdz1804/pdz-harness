@@ -266,6 +266,14 @@ test("a safe entry with an inner slash is anchored to the repo root", () => {
   assert.deepEqual(unsafeIgnored(["backend/dist/", "frontend/dist/"], ["frontend/dist/"]), ["backend/dist/"]);
   // A trailing-slash entry names a folder, so a file of that name is not covered.
   assert.deepEqual(unsafeIgnored(["src/dist"], ["dist/"]), ["src/dist"]);
+  // A leading slash, as in .gitignore, means the root only.
+  assert.deepEqual(unsafeIgnored(["backend/dist/", "dist/"], ["/dist/"]), ["backend/dist/"]);
+  assert.deepEqual(unsafeIgnored(["backend/dist/", "dist/"], ["./dist/"]), ["backend/dist/"]);
+});
+
+test("glob and negated safe entries cover nothing", () => {
+  const ignored = ["a.pyc", "build/x/", "dist/"];
+  assert.deepEqual(unsafeIgnored(ignored, ["*.pyc", "build/*", "**/dist/", "!dist/"]), ignored);
 });
 
 test("unsafeIgnored matches folder prefixes only", () => {

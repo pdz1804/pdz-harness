@@ -95,15 +95,18 @@ export function listWorktrees({ cwd = process.cwd() } = {}) {
   };
 }
 
-// Lines look like "!! dist/". Safe entries follow .gitignore: one with a slash inside
-// ("frontend/dist/") is a path from the repo root; one without ("node_modules/") matches
-// that name at any depth. A trailing slash means the entry only covers folders.
+// Lines look like "!! dist/". Safe entries are plain names, read the way .gitignore reads
+// them: a leading slash ("/dist/") or a slash inside ("frontend/dist/") makes a path from the
+// repo root; otherwise ("node_modules/") the name matches at any depth. A trailing slash means
+// folders only. Globs and "!" are not supported and cover nothing.
 export function unsafeIgnored(ignored, safeEntries = []) {
   const rules = safeEntries.map((e) => {
-    const clean = e.replace(/\\/g, "/").replace(/^\.?\//, "");
+    const slashed = e.replace(/\\/g, "/");
+    const rooted = /^\.?\//.test(slashed);
+    const clean = slashed.replace(/^\.?\//, "");
     const folderOnly = clean.endsWith("/");
     const name = clean.replace(/\/+$/, "");
-    return { name, folderOnly, anchored: name.includes("/") };
+    return { name, folderOnly, anchored: rooted || name.includes("/") };
   });
   const covers = (rule, path) => {
     const isFolder = path.endsWith("/");
