@@ -12,7 +12,7 @@
 |---|---|
 | Read | <files read fully, files skimmed> |
 | Ran | <tests or commands run, with results> |
-| Spec | <stories checked against the change> |
+| Spec | <stories checked against the change, or "none given"> |
 
 ### Findings
 

@@ -14,6 +14,8 @@ Judges one change, and attaches the verdict to the commit that was judged. A rev
 Below, `pdz <command>` means running the harness script. Its folder is `$PDZ_HOME` when set, otherwise `.pdz` in the home folder:
 - bash: `node "${PDZ_HOME:-$HOME/.pdz}/harness/scripts/pdz.mjs" <command>`
 - PowerShell: `node "$(if ($env:PDZ_HOME) { $env:PDZ_HOME } else { "$HOME/.pdz" })/harness/scripts/pdz.mjs" <command>`
+- Inside the harness repo itself: `node scripts/pdz.mjs <command>`.
+- Git Bash on Windows: leave path conversion on (no `MSYS_NO_PATHCONV`), or Node gets `$HOME` as `/c/...` and cannot find the script.
 
 ## Input
 
@@ -68,7 +70,7 @@ Where it goes:
 
 ### 3. Two looks
 
-Make two separate passes. Use two fresh agents if you can: a subagent each in Claude Code or Codex.
+Make two separate passes. Use two fresh agents if you can: a subagent each in Claude Code or Codex. If you cannot start agents, make the passes one after the other, and say so under "Not checked".
 
 - **Spec look:** does the change do what the spec and plan ask, completely, including errors and empty states? What did it add that nobody asked for?
 - **Code look:** walk [the checklist](references/checklist.md):
@@ -92,6 +94,7 @@ For every must-fix and should-fix finding:
 - Write the situation that triggers it: the input, the state, and what goes wrong.
 - Show it when you can: a failing test, a command and its output, or a line of the spec it contradicts.
 - Then a second agent, or you in a second pass, tries to prove it wrong. If it cannot be triggered, drop it, or lower it to a question in the summary.
+- Run experiments in a copy under a temporary folder, never in the worktree under review. Never export `GIT_*` variables in a shell that touches a real repo: git then acts on that repo, whatever folder you are in.
 
 A finding with no line and no trigger is not posted. A problem that belongs to no changed line, such as a missing test or a deleted safeguard, goes into the summary with the file it concerns, and can still be must-fix.
 
@@ -100,7 +103,7 @@ A finding with no line and no trigger is not posted. A problem that belongs to n
 - One comment per problem. Do not repeat it on every line where it shows.
 - Write [the comment format](assets/line-comment.md). The proposed fix is concrete: code, or the exact change in words.
 - Plain words. No praise padding, no "consider maybe". If you are unsure, say what you are unsure of.
-- Build `review.json`:
+- Build `review.json` in a temporary folder, outside the repo and its worktrees:
 
 ```json
 { "repo": "owner/name", "pr": 12, "commit": "<head sha>", "verdict": "must-fix", "reviewer": "agent",
@@ -108,8 +111,9 @@ A finding with no line and no trigger is not posted. A problem that belongs to n
   "comments": [{ "path": "src/a.ts", "line": 40, "startLine": 38, "side": "RIGHT", "severity": "must-fix", "body": "<comment>" }] }
 ```
 
-  Use `"reviewer": "bot"` when you run as the repo's review bot.
-- Run `pdz post-review --input review.json --dry-run`, check what will be posted, then post it without `--dry-run`. If the pull request moved to a new commit meanwhile, the script refuses: review again.
+  Use `"reviewer": "bot"` when you run as the repo's review bot. A review with no findings has `"comments": []`; that is valid.
+- Run `pdz post-review --input review.json --dry-run --json` and read the payload it would send, then post without `--dry-run`. If the pull request moved to a new commit meanwhile, the script refuses: review again.
+- The review is always posted as a plain comment review, never "approve" or "request changes": an author cannot approve their own pull request. The verdict lives only in the marker line, which is what the merge gate reads.
 
 ## Rules that do not bend
 
