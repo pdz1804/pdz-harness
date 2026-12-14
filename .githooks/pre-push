@@ -1,3 +1,5 @@
 #!/bin/sh
+# Git points GIT_DIR and friends at this repo while a hook runs; the tests create their own repos.
+unset $(git rev-parse --local-env-vars)
 node --test "tests/*.test.mjs" || exit 1
 node scripts/pdz.mjs private-check --all || exit 1
