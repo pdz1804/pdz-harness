@@ -93,7 +93,9 @@ export function buildReview(input, diff) {
 
   const item = (c) => {
     const at = c.startLine && c.startLine < c.line ? `${c.startLine}-${c.line}` : c.line;
-    return `- **${c.severity}** \`${c.path}:${at}\`: ${c.body.trim()}`;
+    // Indent every later line, or Markdown ends the list item at the body's first blank line.
+    const body = c.body.trim().replace(/\n(?=.)/g, "\n  ");
+    return `- **${c.severity}** \`${c.path}:${at}\`: ${body}`;
   };
   const parts = [input.summary.trim(), countsLine(input.comments)];
   if (moved.length) parts.push(`### Findings outside the changed lines\n\n${moved.map(item).join("\n")}`);

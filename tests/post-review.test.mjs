@@ -80,6 +80,16 @@ test("a comment inside the diff stays a line comment with a severity prefix", ()
   assert.equal(payload.commit_id, SHA);
 });
 
+test("a moved finding with several paragraphs stays inside its list item", () => {
+  const body = "**Problem:** wrong.\n\n**Fix:**\n\n```suggestion\nconst x = 1;\n```";
+  const { payload } = buildReview(
+    input({ comments: [{ path: "src/other.js", line: 1, severity: "should-fix", body }] }),
+    changedLines([{ filename: "src/a.js", patch: PATCH }]),
+  );
+  // Markdown ends a list item at an unindented line; every later line of the body must be indented under the bullet.
+  assert.match(payload.body, /- \*\*should-fix\*\* `src\/other\.js:1`: \*\*Problem:\*\* wrong\.\n\n  \*\*Fix:\*\*\n\n  ```suggestion\n  const x = 1;\n  ```/);
+});
+
 test("a comment outside the diff moves into the summary and still counts", () => {
   const { payload, moved } = buildReview(
     input({
