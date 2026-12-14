@@ -56,7 +56,7 @@ Record it in `.pdz/config.json`, from [the config template](assets/pdz-config.js
 Fill in the config:
 - `requiredChecks`: the CI job names that must pass;
 - `reviewBot`: true when the owner has a review bot in `~/.pdz/settings.json` and wants it on this repo;
-- `worktreeSafeIgnored`: build output folders that are safe to delete with a worktree.
+- `worktreeSafeIgnored`: build output and cache folders that are safe to delete with a worktree. Plain names, read like `.gitignore`: `node_modules/` matches that folder at any depth; `/dist/` or `frontend/dist/` only that path from the root; a trailing slash means folders only. Globs (`*.pyc`) and `!` are not supported and cover nothing.
 
 ### 3. Fill the gaps
 

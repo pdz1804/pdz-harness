@@ -95,13 +95,33 @@ export function listWorktrees({ cwd = process.cwd() } = {}) {
   };
 }
 
-// Lines look like "!! dist/". A folder prefix is safe when the ignored path sits under it.
-export function unsafeIgnored(ignored, safePrefixes = []) {
-  const prefixes = safePrefixes.map((p) => `${p.replace(/\\/g, "/").replace(/^\.?\//, "").replace(/\/+$/, "")}/`);
+// Lines look like "!! dist/". Safe entries are plain names, read the way .gitignore reads
+// them: a leading slash ("/dist/") or a slash inside ("frontend/dist/") makes a path from the
+// repo root; otherwise ("node_modules/") the name matches at any depth. A trailing slash means
+// folders only. Globs and "!" are not supported and cover nothing.
+export function unsafeIgnored(ignored, safeEntries = []) {
+  const rules = safeEntries.map((e) => {
+    const slashed = e.replace(/\\/g, "/");
+    const rooted = /^\.?\//.test(slashed);
+    const clean = slashed.replace(/^\.?\//, "");
+    const folderOnly = clean.endsWith("/");
+    const name = clean.replace(/\/+$/, "");
+    return { name, folderOnly, anchored: rooted || name.includes("/") };
+  });
+  const covers = (rule, path) => {
+    const isFolder = path.endsWith("/");
+    const parts = path.replace(/\/+$/, "").split("/");
+    if (rule.anchored) {
+      const n = rule.name.split("/").length;
+      const head = parts.slice(0, n).join("/");
+      return head === rule.name && (!rule.folderOnly || parts.length > n || isFolder);
+    }
+    // Any segment with this name; a folder-only rule needs the segment to be a folder.
+    return parts.some((seg, i) => seg === rule.name && (!rule.folderOnly || i < parts.length - 1 || isFolder));
+  };
   return ignored.filter((p) => {
     const path = p.replace(/\\/g, "/");
-    const withSlash = path.endsWith("/") ? path : `${path}/`;
-    return !prefixes.some((pre) => withSlash.startsWith(pre));
+    return !rules.some((rule) => covers(rule, path));
   });
 }
 
