@@ -14,11 +14,15 @@ Turns planned tasks into pull requests that are ready to merge. Each task gets i
 Below, `pdz <command>` means running the harness script. Its folder is `$PDZ_HOME` when set, otherwise `.pdz` in the home folder:
 - bash: `node "${PDZ_HOME:-$HOME/.pdz}/harness/scripts/pdz.mjs" <command>`
 - PowerShell: `node "$(if ($env:PDZ_HOME) { $env:PDZ_HOME } else { "$HOME/.pdz" })/harness/scripts/pdz.mjs" <command>`
+- Inside the harness repo itself: `node scripts/pdz.mjs <command>`.
+- Git Bash on Windows: leave path conversion on (no `MSYS_NO_PATHCONV`), or Node gets `$HOME` as `/c/...` and cannot find the script.
 
 ## Input
 
 - A plan in `plans/vX.Y.Z/plan.md` with tasks, or one task the user describes.
-- The repo's `.pdz/config.json`. If it is missing, run pdz-setup first.
+- The repo's `.pdz/config.json`. If it is missing:
+  - a new repo, or one without CI: run pdz-setup first;
+  - an existing repo whose CI and branch rules already work: add a minimal config in the first task's pull request. Take `requiredChecks` and `gateJob` from the check names the last merged pull request shows, then run `pdz merge-gate --pr <that number>`. On a merged pull request it always reports that the pull request is not open; that reason is expected. Every other reason must be true of that pull request: a check it calls missing or failed must really be missing or failed there. If it is not, the config is wrong. The full standard pass stays a separate pdz-setup task.
 
 ## Output
 
@@ -96,7 +100,10 @@ Done when the pull request exists and carries a verdict for its head commit.
 
 - Wait with `pdz merge-gate --pr <n> --wait 30`. It reads every job, every log, every thread and every review. Read its reasons; do not judge from a green tick.
 - If the repo's config has `reviewBot: true`, comment the trigger from `~/.pdz/settings.json` (`reviewBot.trigger`) on the pull request.
-- The bot has 15 minutes to answer. If it has not, comment the trigger once more. After 30 minutes, report "no answer from the bot" to the owner and keep the pull request open. Silence is never approval.
+- Ask once for each new head commit, and push nothing while the bot works: a new request or a new commit in the middle of its run can make it stop without answering.
+- While its comment says it is working, wait. Ask again for the same commit only when it has not started within 15 minutes, or when it says it stopped or failed.
+- After 30 minutes with no answer, report "no answer from the bot" to the owner and keep the pull request open. Silence is never approval.
+- An empty list of bot comments means "not answered yet", never "done".
 
 ### 9. Fix loop
 

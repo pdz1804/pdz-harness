@@ -5,3 +5,4 @@ Every release has its notes in `docs/releases/`. This file lists them, newest fi
 ## Unreleased
 
 - Repo set up to its own standard: hooks, CI with one gate job, decisions, specs and the v0.1.0 plan.
+- Skills, from their first real use: the review bot is asked once per commit and left alone while it works; an existing repo can adopt a minimal config; review drafts and experiments stay out of the worktree under review; how to run the script inside the harness repo and from Git Bash on Windows.
