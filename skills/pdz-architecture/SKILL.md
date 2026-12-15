@@ -28,9 +28,9 @@ Also read: `AGENTS.md`, `docs/specs/`, `docs/architecture/` and `docs/decisions/
 
 ## Output
 
-- Pages in `docs/architecture/`. The first is `overview.md`, from [the overview template](assets/overview.md). Add a page only when a subject no longer fits there. A repo that already has pages keeps their names.
+- Pages in `docs/architecture/`. The first is `overview.md`. Only a new one starts from [the overview template](assets/overview.md); in an existing one, keep what is there and add or update sections. Add a page only when a subject no longer fits there. A repo that already has pages keeps their names.
 - `docs/decisions/NNNN-title.md` for each hard-to-undo choice, **drafted with `status: proposed`**, in the shape of the repo's records or of pdz-planning's decision template: context, options with trade-offs, decision, consequences.
-- Ranked risks, in the Risks section of the overview.
+- Ranked risks, in the Risks section of the overview. In a public repo, an unfixed security hole that someone could exploit is left out (see the rules below).
 
 What it leaves to others:
 - Accepting a decision, and the decision log: pdz-planning.
@@ -106,7 +106,7 @@ A risk nobody would notice ranks higher, and its first action is to make it visi
 
 ## Diagrams
 
-Draw a diagram only when it shows what a table cannot. Place it by hand (SVG, or a short text block), so that it renders on GitHub. Render it in light and in dark and look at both: no text outside the canvas, overlapping or crossed by a line. The words around it must still make sense without it.
+Draw a diagram only when it shows what a table cannot. In these pages, draw it as a short fenced `text` block: it shows on GitHub and on the reading page. An SVG file shows on GitHub, but the reading page cannot embed it (`![...]` comes out as a stray `!` and a link), so only link to it there, without the `!`. Render a diagram in light and in dark and look at both: no text outside the canvas, overlapping or crossed by a line. The words around it must still make sense without it.
 
 ## Reading page
 
@@ -117,6 +117,7 @@ For a long overview or judgement, build a page with `pdz page build docs/archite
 - A decision drafted here stays `proposed`.
 - No number without its source, and no claim about code without its place.
 - Never copy secrets or personal data into a page. Name the file and line instead.
+- In a public repo, never write an unfixed security risk that someone could exploit into a page or a record, not even as a file and line. Tell the owner in the report and follow the repo's `SECURITY.md`. Treat a repo as public until you know it is not.
 - One pull request or diff is pdz-reviewing's job.
 
 ## Report
