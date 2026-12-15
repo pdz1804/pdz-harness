@@ -118,6 +118,7 @@ Done when the test fails for the right reason on the unchanged code.
 - Run `git reset -q -- <file>` for the new files only.
 - When a test file already held work that is not yours, move your test to a new file first. The patch holds only your work.
 - In a throwaway clone at the base commit, run `git apply` on the patch, then the test.
+- Run `git fetch origin`, then `git merge-base --is-ancestor <base commit> origin/<base>`, where `<base>` is the branch the fix will be built from. When it fails, the fix would start from other code: report the difference.
 
 Done when the patch applies to the base commit and the test fails there for the same reason. When it does not, because the failure needs uncommitted or unpushed work, say so in the report.
 

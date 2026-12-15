@@ -42,7 +42,7 @@ Below, `pdz <command>` means running the harness script. Its folder is `$PDZ_HOM
 
 A page you may not edit can still be wrong. Put it in the report and name its owner.
 
-For a change (a branch or local edits), edit the checkout or worktree that holds it. Only for a whole-repo check, have pdz-cooking make a new worktree from the main branch first.
+For a change (a branch, a pull request or local edits), edit the checkout or worktree that holds it. If no checkout holds it, have pdz-cooking make one from its head branch. For a whole-repo check, have pdz-cooking make a new worktree from the main branch first.
 
 ## Stages
 

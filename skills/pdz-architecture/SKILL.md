@@ -116,7 +116,7 @@ For a long overview or judgement, build a page with `pdz page build docs/archite
 
 - A decision drafted here stays `proposed`.
 - No number without its source, and no claim about code without its place.
-- Never copy secrets or personal data into a page. Name the file and line instead.
+- Never copy secrets or personal data into a page. Name the file and line instead, unless the next rule applies.
 - In a public repo, never write an unfixed security risk that someone could exploit into a page or a record, not even as a file and line. Tell the owner in the report and follow the repo's `SECURITY.md`. Treat a repo as public until you know it is not.
 - One pull request or diff is pdz-reviewing's job.
 

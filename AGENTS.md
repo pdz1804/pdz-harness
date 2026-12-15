@@ -9,7 +9,7 @@ This repo is a kit of agent skills (`skills/pdz-*`) and the scripts they call (`
 | First setup | `npm run setup` (turns on the git hooks) |
 | All tests | `npm test` |
 | Everything CI checks | `npm run check` |
-| One script | `node scripts/pdz.mjs <command> --help` |
+| List the commands | `node scripts/pdz.mjs --help` |
 | Install the skills on this computer | `node scripts/pdz.mjs install` |
 
 Node 22 or later. No packages: scripts use Node's built-in modules only (decision 0003).
@@ -27,6 +27,7 @@ Node 22 or later. No packages: scripts use Node's built-in modules only (decisio
 | What we build | `docs/specs/` |
 | How and when | `plans/vX.Y.Z/` |
 | How it fits together | `docs/architecture/` |
+| Guides to this repo and its dependencies | `docs/guides/`, made with the first guide |
 | What each release gave | `docs/releases/` and `CHANGELOG.md` |
 
 ## Rules

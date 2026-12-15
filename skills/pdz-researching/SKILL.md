@@ -87,6 +87,7 @@ Done when the report says why you stopped.
 
 - Put the answer first, in a few lines, no surer than its weakest claim that matters.
 - Say what each open claim could change.
+- In a table cell, write a pipe as `\|`, also inside code, or the row breaks.
 - Ask a fresh agent to open the sources of the claims that matter when a wrong answer would be costly.
 - Give the report to whoever asked. The choice goes to the plan, a decision record or the decider.
 

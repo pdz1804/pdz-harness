@@ -9,7 +9,7 @@
       "add secret scanning and dependabot to this repo",
       "start a new python library repo from scratch",
       "the pre-commit hook is too slow, fix the hooks",
-      "make CI shard the browser tests, they take 12 minutes",
+      "add a CI workflow that runs our tests on every pull request",
       "add an AGENTS.md and decisions folder to this repo",
       "check what this repo is missing from the standard"
     ],
@@ -61,7 +61,7 @@
       "update the plan status, tasks 1 and 2 are done",
       "what version should this go in",
       "make a build plan with risks and rollback",
-      "create github issues for each task in the plan",
+      "which release should these three features go into",
       "we need an ADR for switching to pnpm",
       "plan how to migrate the database safely"
     ],
@@ -154,6 +154,188 @@
       "answer comments",
       "what changed since last release",
       "create the repo"
+    ]
+  },
+  "pdz-ticketing": {
+    "use": [
+      "create github issues for each task in the plan",
+      "turn the v0.3.0 plan into a milestone and sub-issues",
+      "what is ready to work on right now",
+      "which tasks are blocked and why",
+      "mark issue 12 as blocked, we are waiting for an API key",
+      "I am starting issue 8, record that it is taken",
+      "show the release on a GitHub project board",
+      "the issues no longer match what really happened, fix the records",
+      "file this bug as an issue with the right labels",
+      "who has taken which task in this release"
+    ],
+    "avoid": [
+      "break the export spec into tasks",
+      "update the task table in the plan, we split task 3 in two",
+      "implement issue 12",
+      "drive the whole v0.3.0 release to done",
+      "close the v0.2.0 release and publish it",
+      "write user stories for the board view",
+      "review the pull request that closes issue 8",
+      "add an issue template and branch protection to this repo",
+      "merge the pull request for issue 5",
+      "why does the sync script crash on my plan file"
+    ]
+  },
+  "pdz-leading": {
+    "use": [
+      "build offline mode from start to release, handle the whole thing",
+      "take v0.3.0 to done",
+      "go on where we left off",
+      "drive this goal end to end with subagents",
+      "you lead: assign the open tasks to workers and reviewers",
+      "the session died in the middle of the release, pick it up again",
+      "where does the whole release stand and what happens next",
+      "get everything in the plan merged, only ask me what you must",
+      "here is the goal, take it all the way to a shipped version",
+      "keep the team of agents moving until the milestone is finished"
+    ],
+    "avoid": [
+      "review PR 14",
+      "merge PR 9",
+      "implement task 3",
+      "write a spec for team sharing",
+      "plan the next release",
+      "create issues from the plan",
+      "what is ready to work on right now",
+      "build tasks 2 and 3 in parallel",
+      "set up this new repo with CI and hooks",
+      "release version 2.1.0"
+    ]
+  },
+  "pdz-architecture": {
+    "use": [
+      "design the architecture for a multi-tenant chat service",
+      "will this backend hold ten times the load",
+      "how should we split this monolith into parts",
+      "review our whole architecture before we build on it",
+      "where should the data live and how do we back it up",
+      "what happens to this system when the queue goes down",
+      "compare a single service against several for our load and draft the decision",
+      "draw up the parts and boundaries for the new sync feature",
+      "do a structural health check of this repo",
+      "rank the biggest design risks in this system"
+    ],
+    "avoid": [
+      "review PR 7",
+      "break the design into tasks",
+      "accept the SQLite decision record and log it",
+      "explain how this codebase works to a new developer",
+      "the architecture page still names a folder we renamed",
+      "find out which message queues support exactly-once delivery today",
+      "write the test map for the new service",
+      "the service crashes under load, find out why",
+      "write the user stories for sharing",
+      "build the sync feature as planned"
+    ]
+  },
+  "pdz-testing": {
+    "use": [
+      "which tests does this feature need",
+      "design the test suite for the payments module",
+      "our test run takes 12 minutes, how many shards should we use",
+      "some tests fail at random, steady the suite",
+      "write the test map for this repo",
+      "add integration tests for the database layer",
+      "list the bad inputs this API must refuse and test them",
+      "the tests are slow, measure where the time goes",
+      "decide what belongs in end to end tests and what in unit tests",
+      "our coverage says little, work out what is really untested"
+    ],
+    "avoid": [
+      "wire these test commands into the CI workflow",
+      "add a pre-commit hook that runs the linter",
+      "test_login fails and nobody knows why",
+      "implement the feature and its tests from task 3",
+      "test the released installer",
+      "review the tests in PR 12",
+      "CI failed on my pull request, get it green",
+      "add branch protection that requires the test job",
+      "check the deployed site after the merge",
+      "find out why the nightly job got slower since Tuesday"
+    ]
+  },
+  "pdz-docs": {
+    "use": [
+      "is the README still true",
+      "we renamed the build command, fix the docs",
+      "update AGENTS.md after this refactor",
+      "check that the documentation matches the code",
+      "the architecture page mentions a folder that no longer exists",
+      "add the new flag to the commands table in the README",
+      "remove docs for the feature we deleted",
+      "did this branch make any documentation stale",
+      "bring the docs up to date after the version bump",
+      "people follow the setup steps and they fail, correct the page"
+    ],
+    "avoid": [
+      "explain this repo to a new team member",
+      "write a guide on how the worktree script works",
+      "redesign the architecture around an event queue",
+      "research which documentation generator we should use",
+      "write the release notes and publish 1.2.0",
+      "update the search spec, we dropped fuzzy matching",
+      "mark tasks 1 and 2 done in the plan",
+      "add the new command to the test map",
+      "create an AGENTS.md and decisions folder for this new repo",
+      "add a --verbose flag to the script"
+    ]
+  },
+  "pdz-understanding": {
+    "use": [
+      "what does this repo do and where do I start",
+      "explain how the merge gate works",
+      "walk me through this library before I use it",
+      "summarise this paper and what it means for our project",
+      "explain event sourcing using our code",
+      "write a guide to this codebase for a new developer",
+      "help me understand how requests flow through the server",
+      "what is a git worktree and why does this kit use one",
+      "teach me how this scheduler decides what runs next",
+      "make me a readable page on how authentication works here"
+    ],
+    "avoid": [
+      "compare three vector databases and say which limits matter to us",
+      "is this claim about the new runtime true today",
+      "the README is out of date, fix it",
+      "will this design survive a database outage",
+      "why does this function return null, it should not",
+      "review this code and give a verdict",
+      "write a spec for the export feature",
+      "where does the whole release stand",
+      "update AGENTS.md after the refactor",
+      "which tests does this module need"
+    ]
+  },
+  "pdz-researching": {
+    "use": [
+      "which of these job queues should we consider, check their limits",
+      "find out whether this API still has a rate limit and what it is now",
+      "research how other tools handle offline sync",
+      "compare hosting options and tell me what is proven",
+      "is it true that this database cannot do online schema changes",
+      "what are the current best practices for token rotation, with sources",
+      "gather evidence before we choose between these two libraries",
+      "what changed in the latest release that could break us",
+      "investigate whether a free tier is enough for our traffic",
+      "answer this open question from primary sources and mark what is unsure"
+    ],
+    "avoid": [
+      "explain how this repo works",
+      "summarise this paper for me",
+      "design the architecture for the sync service",
+      "write the decision record for choosing SQLite",
+      "why is our build failing",
+      "check the docs still match the code",
+      "plan the release",
+      "pin down what the export feature should do",
+      "measure why our test suite is slow",
+      "judge whether this pull request is safe to merge"
     ]
   }
 }
