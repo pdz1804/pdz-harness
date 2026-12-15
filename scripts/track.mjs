@@ -21,6 +21,8 @@ const names = (issue) => (issue.labels ?? []).map((l) => (typeof l === "string" 
 const splitRow = (line) => line.trim().replace(/^\|/, "").replace(/\|$/, "").split(/(?<!\\)\|/).map((c) => c.trim());
 
 // The task table is the one under "## Tasks"; its last column is Status before the first sync and Issue after.
+export const LIMIT = 1000;
+
 export function parsePlan(text) {
   const { data } = parseFrontMatter(text);
   const release = data?.release;
@@ -54,6 +56,8 @@ export function parsePlan(text) {
   if (!tasks.length) throw new Error("the task table has no rows");
   const ids = new Set(tasks.map((t) => t.id));
   if (ids.size !== tasks.length) throw new Error("two task rows have the same number");
+  const odd = tasks.find((t) => !/^\w[\w-]*$/.test(t.id) || t.id === "release");
+  if (odd) throw new Error(`task number "${odd.id}" may hold only letters, digits, "_" and "-"`);
   for (const t of tasks) for (const d of t.depends) if (!ids.has(d)) throw new Error(`task ${t.id} depends on ${d}, which is not in the table`);
   return { release, title: String(data.title ?? release), tasks: orderByDependency(tasks), head, last, lines, eol };
 }
@@ -108,7 +112,12 @@ function refusePrivate(texts, words) {
   return [...new Set(found)];
 }
 
-const listIssues = (gh, release) => gh.json(["issue", "list", "--state", "all", "--limit", "500", "--json", "number,title,state,body,labels,milestone", ...(release ? ["--milestone", release] : [])]) ?? [];
+// A list cut off at the limit would make a second copy of whatever fell outside it, so it is refused.
+export function listIssues(gh, release, fields = "number,title,state,body,labels,milestone,createdAt") {
+  const found = gh.json(["issue", "list", "--state", "all", "--limit", String(LIMIT), "--json", fields, ...(release ? ["--milestone", release] : [])]) ?? [];
+  if (found.length >= LIMIT) throw new Error(`more than ${LIMIT - 1} issues${release ? ` in ${release}` : ""}: the list is incomplete, so nothing was done`);
+  return found;
+}
 const slugOf = (gh) => gh.text(["repo", "view", "--json", "nameWithOwner", "-q", ".nameWithOwner"]).trim();
 const milestonesOf = (gh, slug) => gh.json(["api", `repos/${slug}/milestones?state=all&per_page=100`]) ?? [];
 
@@ -124,7 +133,8 @@ export function sync({ gh, planText, planPath, words = [], labels = readLabels()
   const slug = slugOf(gh);
   const milestone = milestonesOf(gh, slug).find((m) => m.title === plan.release);
   if (milestone?.state === "closed") return { status: "blocked", title: `milestone ${plan.release} is closed`, reasons: [`a released milestone takes no new work: plan it under a newer release`] };
-  const existing = listIssues(gh).filter((i) => MARKER.exec(i.body ?? "")?.[1] === plan.release);
+  // Everything we create sits in the release's milestone, so that is the only place to look.
+  const existing = (milestone ? listIssues(gh, plan.release) : []).filter((i) => MARKER.exec(i.body ?? "")?.[1] === plan.release);
   const byTask = new Map(existing.map((i) => [MARKER.exec(i.body)[2], i]));
   const todo = plan.tasks.filter((t) => !byTask.has(t.id) && !t.issue);
 
@@ -150,9 +160,16 @@ export function sync({ gh, planText, planPath, words = [], labels = readLabels()
   const parent = byTask.get("release")?.number
     ?? create(plan.title, `${marker(plan.release, "release")}\nPlan: \`${planPath}\`.\n\nOne sub-issue per task. This issue closes when the release is out.`, ["type:release"]);
 
+  // gh creates the issue first and links the parent second; a failure between the two leaves a task on its own.
+  const linked = new Set(byTask.has("release") ? (gh.json(["api", `repos/${slug}/issues/${parent}/sub_issues?per_page=100`]) ?? []).map((i) => i.number) : []);
   const numbers = {};
   for (const t of plan.tasks) {
-    numbers[t.id] = t.issue || byTask.get(t.id)?.number || create(t.title, taskBody(plan, t, numbers, planPath), ["type:task"], parent);
+    const known = t.issue || byTask.get(t.id)?.number;
+    if (known && !linked.has(known)) {
+      gh.text(["issue", "edit", String(known), "--parent", String(parent)]);
+      lines.push(`linked #${known} to #${parent}`);
+    }
+    numbers[t.id] = known || create(t.title, taskBody(plan, t, numbers, planPath), ["type:task"], parent);
   }
   return { status: "ok", title: lines.length ? `${plan.release} is tracked under #${parent}` : "nothing to create", lines, numbers, parent, text: rewritePlan(plan, numbers) };
 }
@@ -236,10 +253,11 @@ export function check({ gh }) {
   const issues = listIssues(gh);
   const slug = slugOf(gh);
   const milestones = milestonesOf(gh, slug);
-  // Work merged before the first tracked issue is history, not drift.
-  const first = gh.json(["issue", "list", "--state", "all", "--search", "pdz-task in:body sort:created-asc", "--limit", "1", "--json", "createdAt"]) ?? [];
+  // Work merged before the first tracked issue is history, not drift. A body search would also match
+  // any issue that merely mentions the words, so the marker itself decides.
+  const first = issues.filter((i) => MARKER.test(i.body ?? "")).map((i) => i.createdAt).sort();
   const merged = first.length ? (gh.json(["pr", "list", "--state", "merged", "--limit", "100", "--json", "number,mergedAt,labels,closingIssuesReferences"]) ?? []) : [];
-  const reasons = findDrift({ issues, milestones, merged, since: first[0]?.createdAt });
+  const reasons = findDrift({ issues, milestones, merged, since: first[0] });
   return { status: reasons.length ? "blocked" : "ok", title: reasons.length ? `${reasons.length} record(s) out of date` : "records agree", reasons };
 }
 

@@ -29,7 +29,7 @@ function fake({ issues = [], milestones = [], prs = [] } = {}) {
     writes.push(args);
     if (line.startsWith("issue create")) {
       const n = ++next;
-      issues.push({ number: n, title: flag(args, "--title"), body: flag(args, "--body"), state: "OPEN", labels: flag(args, "--label").split(",").map((name) => ({ name })), milestone: { title: flag(args, "--milestone") } });
+      issues.push({ number: n, title: flag(args, "--title"), body: flag(args, "--body"), state: "OPEN", labels: flag(args, "--label").split(",").map((name) => ({ name })), milestone: { title: flag(args, "--milestone") }, linked: args.includes("--parent") });
       return `https://github.com/o/r/issues/${n}\n`;
     }
     if (line.startsWith("api repos/o/r/milestones -f")) milestones.push({ number: 1, title: "v1.2.0", state: "open" });
@@ -41,6 +41,7 @@ function fake({ issues = [], milestones = [], prs = [] } = {}) {
     if (line.startsWith("issue view")) return issues.find((i) => i.number === Number(args[2]));
     if (line.startsWith("issue list")) return issues;
     if (line.startsWith("pr list")) return prs;
+    if (line.includes("/sub_issues")) return issues.filter((i) => i.linked);
     throw new Error(`unexpected: ${line}`);
   };
   return { text, json, writes, issues, milestones };
@@ -161,4 +162,47 @@ test("the board never rewrites the columns of a board that exists", () => {
   assert.equal(board({ gh }).status, "blocked");
   assert.equal(writes.length, 0);
   assert.equal(COLUMNS.length, 5);
+});
+
+test("a task that lost its parent is linked again, not created again", () => {
+  const gh = fake();
+  const first = sync({ gh, planText: PLAN, planPath: "p.md" });
+  gh.issues[2].linked = false;
+  gh.writes.length = 0;
+  sync({ gh, planText: first.text, planPath: "p.md" });
+  assert.equal(writesOf(gh, "issue create").length, 0);
+  assert.deepEqual(writesOf(gh, "issue edit").map((a) => a[2]), [String(gh.issues[2].number)]);
+});
+
+test("a cut-off issue list stops the sync, and odd task numbers are refused", () => {
+  const gh = fake({ milestones: [{ number: 1, title: "v1.2.0", state: "open" }], issues: Array.from({ length: 1000 }, (_, i) => ({ number: i, body: "" })) });
+  assert.throws(() => sync({ gh, planText: PLAN, planPath: "p.md" }), /incomplete/);
+  assert.equal(gh.writes.length, 0);
+  assert.throws(() => parsePlan(PLAN.replace("| 1 | second", "| 1.1 | second")), /may hold only/);
+});
+
+test("drift starts at the first marked issue, not at any issue that mentions the words", () => {
+  const gh = fake({
+    issues: [{ number: 1, body: "about a pdz task", state: "OPEN", labels: [], createdAt: "2025-01-01" }, task(2, { createdAt: "2026-03-01" })],
+    prs: [{ number: 9, mergedAt: "2026-02-01", labels: [], closingIssuesReferences: [] }],
+  });
+  assert.equal(check({ gh }).status, "ok");
+});
+
+test("an empty board left half made is finished, with organization views", () => {
+  const calls = [];
+  let options = ["Todo", "In Progress", "Done"];
+  const gh = {
+    text: (a) => (a[0] === "repo" ? "acme/r\n" : (calls.push(a.join(" ")), "")),
+    json: (a) => {
+      if (a[0] === "api") return { type: "Organization", id: 1 };
+      if (a[0] === "project" && a[1] === "list") return { projects: [{ number: 1, title: "r delivery", id: "P" }] };
+      if (a[1] === "field-list") return { fields: [{ name: "Status", id: "F", options: options.map((name) => ({ name, id: name })) }] };
+      if (a[1] === "item-list") return { items: [] };
+      return [];
+    },
+    graphql: () => (options = COLUMNS.map((c) => c.name)),
+  };
+  assert.equal(board({ gh }).status, "ok");
+  assert.equal(calls.filter((c) => c.includes("orgs/acme/projectsV2/1/views")).length, 3);
 });

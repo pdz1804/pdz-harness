@@ -80,10 +80,12 @@ export function agentsOf(repo) {
 // npx runs us from a cache that may vanish, so the files are copied somewhere that stays.
 export const fromCache = (repo) => /[\\/](_npx|node_modules)[\\/]/.test(repo);
 const VENDORED = ["package.json", "skills", "scripts", "agents", "LICENSE"];
+const OURS = ".pdz-copy";
 export function vendor(repo, home) {
   const to = join(home, "source");
   rmSync(to, { recursive: true, force: true });
   mkdirSync(to, { recursive: true });
+  writeFileSync(join(to, OURS), "made by the pdz installer; safe to delete\n");
   for (const name of VENDORED) if (existsSync(join(repo, name))) cpSync(join(repo, name), join(to, name), { recursive: true });
   return to;
 }
@@ -181,6 +183,8 @@ function drop(item) {
 export function install(given) {
   // Refusals depend only on what is already there, so they are settled before anything is copied.
   const first = planInstall(given).refusals;
+  const source = join(given.home, "source");
+  if (fromCache(given.repo) && tryLstat(source) && !existsSync(join(source, OURS))) first.push(`${source} already exists and was not made by pdz; move it or remove it`);
   if (first.length) return { code: EXIT.BLOCKED, result: { status: "blocked", title: "nothing was changed", reasons: first } };
   const opts = !given.dryRun && fromCache(given.repo) ? { ...given, repo: vendor(given.repo, given.home) } : given;
   const { actions, manifest } = planInstall(opts);
@@ -227,7 +231,7 @@ export function uninstall({ home, dryRun = false }) {
   }
   if (!dryRun && keep.length) writeManifest(home, { ...manifest, items: keep });
   else if (!dryRun) rmSync(manifestFile(home), { force: true });
-  if (!dryRun && !keep.length) rmSync(vendored, { recursive: true, force: true });
+  if (!dryRun && !keep.length && existsSync(join(vendored, OURS))) rmSync(vendored, { recursive: true, force: true });
   const blocked = reasons.length > 0;
   return { code: blocked ? EXIT.BLOCKED : EXIT.OK, result: { status: blocked ? "blocked" : "ok", title: blocked ? "some items were left in place" : dryRun ? "dry run, nothing was changed" : "uninstalled; settings.json was kept", lines, reasons } };
 }

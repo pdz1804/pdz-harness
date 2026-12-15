@@ -292,3 +292,20 @@ test("run from an npx cache, the files are copied to the pdz home, and a refused
     s.done();
   }
 });
+
+test("a source folder pdz did not make is neither overwritten nor removed", () => {
+  const s = setup();
+  try {
+    const mine = join(s.home, "source", "notes.txt");
+    mkdirSync(join(s.home, "source"), { recursive: true });
+    writeFileSync(mine, "keep");
+    const cached = join(s.base, "_npx", "pkg");
+    cpSync(s.repo, cached, { recursive: true });
+    assert.equal(install({ ...s.opts, repo: cached }).code, 1);
+    assert.equal(install(s.opts).code, 0);
+    assert.equal(uninstall({ home: s.home }).code, 0);
+    assert.equal(readFileSync(mine, "utf8"), "keep");
+  } finally {
+    s.done();
+  }
+});

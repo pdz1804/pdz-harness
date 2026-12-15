@@ -8,7 +8,7 @@ metadata:
 
 # pdz-leading
 
-The lead reads the state, decides the next step, hands it to the right skill or subagent, and records the result. It writes no product code, gives no verdict on its own work and merges nothing itself.
+The lead reads the state, decides the next step, hands it to the right skill or subagent, and records the result. It writes no product code and gives no verdict on its own work. Pushing and opening pull requests follow pdz-cooking, and merging follows pdz-shipping, with all their checks.
 
 Below, `pdz <command>` means running the harness script. Its folder is `$PDZ_HOME` when set, otherwise `.pdz` in the home folder:
 - bash: `node "${PDZ_HOME:-$HOME/.pdz}/harness/scripts/pdz.mjs" <command>`
@@ -70,7 +70,7 @@ A worker's report is a claim. Check the branch: the commits exist, the named tes
 
 | Status | Do |
 |---|---|
-| DONE | open the pull request with `Closes #<n>`, then review |
+| DONE | run stages 6 and 7 of pdz-cooking: review, then push and open the pull request with `Closes #<n>` |
 | DONE_WITH_CONCERNS | settle each concern first |
 | BLOCKED | `pdz track move <n> blocked --note "<why>"`, take another task |
 | NEEDS_CONTEXT | add what is missing and send a new brief, once |

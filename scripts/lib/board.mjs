@@ -1,4 +1,4 @@
-import { derive } from "../track.mjs";
+import { derive, listIssues } from "../track.mjs";
 
 // The board mirrors the issues, one way. Losing it, or never having it, loses no information.
 export const COLUMNS = [
@@ -13,7 +13,7 @@ const COLUMN_OF = { ready: "Todo", human: "Todo", "needs-detail": "Blocked", blo
 export const VIEWS = [
   { name: "Flow", layout: "board" },
   { name: "All work", layout: "table" },
-  { name: "Waiting on a person", layout: "table", filter: "label:human-only,status:blocked,status:needs-detail" },
+  { name: "Waiting on a person", layout: "table", filter: 'label:"human-only","status:blocked","status:needs-detail"' },
 ];
 
 const SCOPE_HINT = "gh auth refresh -s project";
@@ -33,8 +33,8 @@ export function board({ gh, title, config }) {
 
   const lines = [];
   let project = projects.find((p) => (config?.project ? p.number === config.project : p.title === wanted));
-  const fresh = !project;
-  if (fresh) {
+  const created = !project;
+  if (created) {
     project = gh.json(["project", "create", "--owner", owner, "--title", wanted, "--format", "json"]);
     gh.text(["project", "link", String(project.number), "--owner", owner, "--repo", `${owner}/${name}`]);
     lines.push(`created project #${project.number} "${wanted}"`);
@@ -43,6 +43,10 @@ export function board({ gh, title, config }) {
   const fieldList = () => gh.json(["project", "field-list", String(project.number), "--owner", owner, "--format", "json"]).fields;
   let field = fieldList().find((f) => f.name === "Status");
   if (!field) return { status: "blocked", title: "the project has no Status field", reasons: ['add a single-select field named "Status", then run again'] };
+  const itemList = () => gh.json(["project", "item-list", String(project.number), "--owner", owner, "--format", "json", "--limit", "500"]).items;
+  // A run that died half way leaves an empty board with GitHub's three default columns: finish it.
+  const defaults = field.options.map((o) => o.name).join() === "Todo,In Progress,Done";
+  const fresh = created || (defaults && itemList().length === 0);
   if (COLUMNS.some((c) => !field.options.some((o) => o.name === c.name))) {
     // Replacing the options clears every item's status, so it is only done on a board nobody has used.
     if (!fresh) return { status: "blocked", title: "the board's columns differ", reasons: [`add the missing Status options by hand: ${COLUMNS.map((c) => c.name).join(", ")}`] };
@@ -51,10 +55,11 @@ export function board({ gh, title, config }) {
   }
 
   if (fresh) {
-    const userId = gh.text(["api", `users/${owner}`, "-q", ".id"]).trim();
+    const account = gh.json(["api", `users/${owner}`]);
+    const base = account.type === "Organization" ? `orgs/${owner}` : `users/${account.id}`;
     for (const v of VIEWS) {
       try {
-        const args = ["api", "--method", "POST", `users/${userId}/projectsV2/${project.number}/views`, "-f", `name=${v.name}`, "-f", `layout=${v.layout}`];
+        const args = ["api", "--method", "POST", `${base}/projectsV2/${project.number}/views`, "-f", `name=${v.name}`, "-f", `layout=${v.layout}`];
         if (v.filter) args.push("-f", `filter=${v.filter}`);
         gh.text(args);
         lines.push(`view "${v.name}"`);
@@ -64,10 +69,10 @@ export function board({ gh, title, config }) {
     }
   }
 
-  const issues = gh.json(["issue", "list", "--state", "all", "--limit", "500", "--json", "number,title,state,body,labels,milestone,url"]).filter((i) => (i.body ?? "").includes("<!-- pdz-task:"));
+  const issues = listIssues(gh, undefined, "number,title,state,body,labels,milestone,url").filter((i) => (i.body ?? "").includes("<!-- pdz-task:"));
   const prs = gh.json(["pr", "list", "--state", "open", "--limit", "200", "--json", "number,closingIssuesReferences"]);
   const states = new Map(derive(issues, prs).map((r) => [r.number, r.state]));
-  const items = gh.json(["project", "item-list", String(project.number), "--owner", owner, "--format", "json", "--limit", "500"]).items;
+  const items = itemList();
   let moved = 0;
   for (const issue of issues) {
     const column = COLUMN_OF[states.get(issue.number) ?? (issue.state === "CLOSED" ? "done" : "in-progress")];
