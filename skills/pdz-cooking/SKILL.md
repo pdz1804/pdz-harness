@@ -64,10 +64,11 @@ Done when you have a short table: task, files, depends on, runs with.
 For each task:
 
 1. `pdz worktree create <task> --base <main branch>` makes a fresh worktree from the fetched base. Work only inside it.
-2. Write the test first when the behaviour can be tested. For a bug, the first commit is a test that fails because of the bug; prove the cause before you change the code.
-3. Make the change in small steps. Follow the repo's patterns; add no abstraction that does not remove real complexity.
-4. Commit in small, working steps. Each message follows Conventional Commits and ends with the trailer from `~/.pdz/settings.json` (`coAuthor`). Do not add tool or AI attribution. Do not put plan, phase or finding numbers in messages, code, test names or migrations: say what changed.
-5. Never use `--no-verify`. If a hook fails, fix the cause.
+2. When the task brief or a report hands over a patch (from pdz-debugging), apply it first: run `git apply <patch>` in the worktree, confirm with `git status` that it applied, and say so in your report. If it does not apply, stop and report why.
+3. Write the test first when the behaviour can be tested. For a bug, the first commit is a test that fails because of the bug; prove the cause before you change the code.
+4. Make the change in small steps. Follow the repo's patterns; add no abstraction that does not remove real complexity.
+5. Commit in small, working steps. Each message follows Conventional Commits and ends with the trailer from `~/.pdz/settings.json` (`coAuthor`). Do not add tool or AI attribution. Do not put plan, phase or finding numbers in messages, code, test names or migrations: say what changed.
+6. Never use `--no-verify`. If a hook fails, fix the cause.
 
 **Parallel tasks.** Give each task to its own fresh subagent: a Task agent in Claude Code, a subagent in Codex. Copy [the task brief](assets/task-brief.md) and fill it in. Each subagent works only in its worktree and only on its files. It ends with `Status: DONE | DONE_WITH_CONCERNS | BLOCKED | NEEDS_CONTEXT`. Treat BLOCKED and NEEDS_CONTEXT by changing the brief, never by sending the same brief again.
 

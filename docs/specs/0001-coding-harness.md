@@ -2,7 +2,7 @@
 id: 0001
 title: One harness of coding skills for any repo
 status: proposed
-version: 1.1
+version: 1.2
 created: 2026-12-12
 updated: 2026-12-15
 target_release: v0.1.0 and v0.2.0
@@ -27,7 +27,7 @@ One developer, or a small team, who works with Claude Code and Codex in many rep
 | 3 | hand over one task, or several at once | each task runs in its own worktree and ends as its own pull request; worktrees are removed after the merge |
 | 4 | trust that a merge is safe | a script refuses to merge while a job is unfinished, a log has an unexplained error, or a review comment is open |
 | 5 | read a review quickly | a summary first, then comments on the exact lines with problem, cause and fix |
-| 6 | read plans, research and guides comfortably | each one is published as a formatted page, made from a source file in the repo |
+| 6 | read plans, research and guides comfortably | each one is published as a formatted page, made from a Markdown source file, kept in the repo when the subject belongs to it |
 | 7 | use the same skills in Claude Code and Codex | both tools list them and follow them from one source folder |
 | 8 | never wonder which skill to use | each risky action has exactly one owner, and a test finds skills that overlap |
 
@@ -76,3 +76,11 @@ Each action has one owner. Every other skill hands over. `skill-check` enforces 
 | Give a verdict on a change | `pdz-reviewing` |
 | Merge, tag, publish a release, undo a release | `pdz-shipping` |
 | Publish a page for reading | the shared publishing step, called by the skill that owns the content |
+
+## Changes
+
+| Version | Date | Change |
+|---|---|---|
+| 1.0 | 2026-12-12 | First version |
+| 1.1 | 2026-12-15 | One writer named for each document |
+| 1.2 | 2026-12-15 | Story 6: a page's Markdown source is kept in the repo only when the subject belongs to it |

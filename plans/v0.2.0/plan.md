@@ -26,7 +26,7 @@ Goal: the owner gives one goal, the lead carries it to a release, and GitHub sho
 | 8 | pdz-understanding skill | skills/pdz-understanding/ | 4 | skill-check | explains a thing with claims that point to their source | #15 |
 | 9 | pdz-researching skill | skills/pdz-researching/ | 4 | skill-check | answers a question and marks proven and unproven | #16 |
 | 10 | pdz-debugging skill | skills/pdz-debugging/ | 4 | skill-check | proves a cause with a test that fails because of it | #17 |
-| 11 | List the six skills and run the release check | README.md, CHANGELOG.md, docs/releases/v0.2.0.md, docs/architecture/ | 5, 6, 7, 8, 9, 10 | npm run check, install into an empty home | every document names what ships, and an install lists all of it | #18 |
+| 11 | List the six skills and run the release check | README.md, CHANGELOG.md, AGENTS.md, docs/releases/v0.2.0.md, docs/architecture/overview.md, docs/decisions/log.md, docs/specs/0001-coding-harness.md, plans/v0.2.0/plan.md, tests/triggers/requests.json, skills/pdz-{architecture,cooking,debugging,docs,leading,researching,testing}/ | 5, 6, 7, 8, 9, 10 | npm run check, install into an empty home | every document names what ships, and an install lists all of it | #18 |
 
 Tasks 1 to 4 run one after the other. Tasks 5 to 10 share no file, so up to three run at once.
 

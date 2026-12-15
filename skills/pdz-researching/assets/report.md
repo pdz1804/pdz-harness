@@ -19,8 +19,6 @@ date: <YYYY-MM-DD>
 
 ## Claims
 
-In a table cell, write a pipe as `\|`, also inside code, or the row breaks.
-
 | # | Claim | Matters | Mark | Sources |
 |---|---|---|---|---|
 | 1 | <claim> | yes / no | proven / assumed / unknown | S1, S2 |

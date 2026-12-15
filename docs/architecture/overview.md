@@ -34,6 +34,8 @@ updated: 2026-12-15
 | Agents | `agents/` | one skill each; installed for Claude Code and Codex |
 | Page template | `scripts/page/` | Google Fonts at view time |
 
+The kit has 14 skills. `pdz-setup` prepares a repo. The delivery flow below uses `pdz-spec`, `pdz-planning`, `pdz-cooking`, `pdz-reviewing`, `pdz-shipping`, `pdz-ticketing` and `pdz-leading`. The other six are called when their job comes up: `pdz-architecture`, `pdz-testing`, `pdz-debugging`, `pdz-docs`, `pdz-understanding` and `pdz-researching`.
+
 Rules between parts:
 - A skill never repeats a rule a script enforces. It names the command and says what to do with its answer.
 - Scripts never import a skill file. The only exception is `skill-check`, which reads skills as data.
@@ -42,6 +44,8 @@ Rules between parts:
 ## The main flow
 
 `pdz-leading` can drive these steps, handing work to subagents. With tracking on, `pdz-ticketing` turns the plan into issues after step 2, and GitHub holds each task's status from then on.
+
+When the `decider` setting is filled in, the lead asks that agent instead of the owner, and `pdz-planning` copies each answer into the decision log. Steps that cannot be undone still wait for the owner.
 
 1. `pdz-spec` writes `docs/specs/NNNN-name.md`.
 2. `pdz-planning` writes `plans/vX.Y.Z/plan.md` with tasks and their dependencies.
@@ -55,7 +59,8 @@ Rules between parts:
 
 | State | Place | Who writes it |
 |---|---|---|
-| Personal values | `~/.pdz/settings.json` | the owner, once |
+| Personal values, including `decider` | `~/.pdz/settings.json` | the owner, once |
+| Choices made and who made them | `<repo>/docs/decisions/log.md` | `pdz-planning` |
 | Installed files | `~/.pdz/installed.json` | `install` |
 | Task status, when tracked | GitHub issues and milestones | `track`, and merged pull requests |
 | Task worktrees | `~/.pdz/worktrees.json` | `worktree` |

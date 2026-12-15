@@ -100,7 +100,7 @@ The limits:
 4. Run every command on the map on this computer.
 5. Run `pdz repo-check`. It checks only commands that start with `npm`, `pnpm`, `yarn`, `npx`, `node`, `python`, `python3`, `pytest`, `uv`, `go`, `cargo`, `make`, `deno`, `bun`, `dotnet`, `mvn`, `gradle`, `bash`, `sh`, `pwsh`, `playwright`, `vitest` or `jest`, and passes over every other one without a word.
 6. Look for each other command, such as `./gradlew test`, in the CI `run:` lines yourself.
-7. A command that no CI job runs, found either way, goes to pdz-setup. Do not take it off the map.
+7. A command that no CI job runs, found either way, goes to pdz-setup, unless only the release step runs it. Do not take it off the map.
 
 Done when every row has a command that passed here or a reason, and every command has a CI job, is run by the release step only, or is named as work for pdz-setup.
 

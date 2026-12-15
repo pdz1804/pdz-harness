@@ -16,6 +16,12 @@ Each risky step has one owner skill, and every yes-or-no rule is a script: work 
 | `pdz-shipping` | Merge, release, test what was released, undo it |
 | `pdz-ticketing` | Track a plan as GitHub issues, a milestone and a board |
 | `pdz-leading` | Drive a whole goal, handing work to worker and reviewer subagents |
+| `pdz-architecture` | Design a system, or judge an existing one |
+| `pdz-testing` | Design the tests and keep them fast |
+| `pdz-debugging` | Prove the cause of a failure |
+| `pdz-docs` | Keep repo docs true to the code |
+| `pdz-understanding` | Explain a repo, library, paper or idea to a reader |
+| `pdz-researching` | Answer an open question from several sources |
 
 Three agents come with them: `pdz-lead`, `pdz-worker` and `pdz-reviewer`.
 
