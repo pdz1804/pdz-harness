@@ -1,6 +1,6 @@
 import "./git-env.mjs";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { after, before } from "node:test";
@@ -490,16 +490,30 @@ test("a __pycache__ folder with anything but compiled files is compared", () => 
   assert.equal(remove("orphan-pyc").status, "ok");
 });
 
-test("a tracked file inside a marked dependency folder is still compared", () => {
-  const path = orphanWith("orphan-tracked-dep", { [`${DEPS}/keep/t.js`]: "tracked\n" });
-  writeFileSync(join(path, DEPS, ".package-lock.json"), "{}");
-  writeFileSync(join(path, DEPS, "keep", "t.js"), "edited\n");
-  const res = remove("orphan-tracked-dep");
+test("a marked dependency folder that git tracks is compared like any other folder", () => {
+  const path = orphanWith("orphan-tracked-dep", { [`vendor/${DEPS}/.bin/a`]: "tracked\n", [`vendor/${DEPS}/.package-lock.json`]: "{}" });
+  writeFileSync(join(path, "vendor", DEPS, "MYNOTES.js"), "my own work");
+  let res = remove("orphan-tracked-dep");
   assert.equal(res.status, "blocked");
-  assert.match(why(res), new RegExp(`${DEPS}/keep/t\\.js differs`));
-  writeFileSync(join(path, DEPS, "keep", "t.js"), "tracked\n");
-  writeFileSync(join(path, DEPS, "keep", "junk.js"), "x");
+  assert.match(why(res), new RegExp(`vendor/${DEPS}/MYNOTES\\.js is not a file`));
+  rmSync(join(path, "vendor", DEPS, "MYNOTES.js"));
+  writeFileSync(join(path, "vendor", DEPS, ".bin", "a"), "edited\n");
+  res = remove("orphan-tracked-dep");
+  assert.equal(res.status, "blocked");
+  assert.match(why(res), new RegExp(`vendor/${DEPS}/\\.bin/a differs`));
+  writeFileSync(join(path, "vendor", DEPS, ".bin", "a"), "tracked\n");
   assert.equal(remove("orphan-tracked-dep").status, "ok");
+});
+
+test("an uncommitted chmod blocks a half-removed folder", (t) => {
+  if (process.platform === "win32") return t.skip("Windows has no executable bit");
+  const path = orphanWith("orphan-chmod", { "run.sh": "echo\n" });
+  chmodSync(join(path, "run.sh"), 0o755);
+  const res = remove("orphan-chmod");
+  assert.equal(res.status, "blocked");
+  assert.match(why(res), /run\.sh differs .*executable bit/);
+  chmodSync(join(path, "run.sh"), 0o644);
+  assert.equal(remove("orphan-chmod").status, "ok");
 });
 
 test("line endings alone are tolerated, a real edit with them is not, and binary files get no pass", () => {

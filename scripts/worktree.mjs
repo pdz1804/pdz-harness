@@ -332,7 +332,6 @@ function contentProblems(path, entry, repoDir) {
   }
   const problems = [];
   const toHash = [];
-  const exempt = []; // NFC folder prefixes, each ending in a slash
   const check = (abs, rel, st) => {
     const t = tracked.get(nfc(rel));
     if (!t) return problems.push(`${rel} is not a file of ${entry.branch}`);
@@ -341,7 +340,12 @@ function contentProblems(path, entry, repoDir) {
     if (st.isSymbolicLink()) {
       const blob = t.mode === "120000" ? git(repoDir, ["cat-file", "blob", t.sha]) : null;
       if (!blob || blob.code !== 0 || blob.out !== readlinkSync(abs)) problems.push(`${rel} differs from ${entry.branch}`);
-    } else if (st.isFile()) toHash.push({ abs, rel, sha: t.sha });
+    } else if (st.isFile()) {
+      // An uncommitted chmod is a change too; Windows has no exec bit to compare.
+      const execChanged = process.platform !== "win32" && (t.mode === "100644" || t.mode === "100755") && ((st.mode & 0o111) !== 0) !== (t.mode === "100755");
+      if (execChanged) problems.push(`${rel} differs from ${entry.branch} (executable bit)`);
+      toHash.push({ abs, rel, sha: t.sha });
+    }
     else problems.push(`${rel} is not a file of ${entry.branch}`);
   };
   const walk = (abs, rel) => {
@@ -351,8 +355,10 @@ function contentProblems(path, entry, repoDir) {
       const st = lstatSync(join(abs, name));
       const folder = st.isDirectory() && !st.isSymbolicLink();
       if (DEP_FOLDERS.has(name) && st.isSymbolicLink()) continue; // a link holds nothing; it is only unlinked
-      if (DEP_FOLDERS.has(name) && folder && hasMarker(join(abs, name), name)) {
-        exempt.push(`${nfc(r)}/`);
+      // A folder that git tracks anything in is compared like any other, so a file added beside the
+      // tracked ones cannot hide behind the marker.
+      const prefix = `${nfc(r)}/`;
+      if (DEP_FOLDERS.has(name) && folder && hasMarker(join(abs, name), name) && ![...tracked.keys()].some((k) => k.startsWith(prefix))) {
         continue;
       }
       if (folder) {
@@ -365,15 +371,6 @@ function contentProblems(path, entry, repoDir) {
   };
   try {
     walk(path, "");
-    // Tracked files inside exempt dependency folders were skipped above; they still must be unchanged.
-    for (const t of tracked.values()) {
-      if (t.mode === "160000" || !exempt.some((p) => nfc(t.name).startsWith(p))) continue;
-      let st = null;
-      try {
-        st = lstatSync(join(path, t.name));
-      } catch {}
-      if (st) check(join(path, t.name), t.name, st);
-    }
   } catch (e) {
     return [`could not read the folder: ${e.message}`];
   }
