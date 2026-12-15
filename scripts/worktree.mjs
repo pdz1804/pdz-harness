@@ -170,7 +170,7 @@ export function checkRemove(entry, { repoDir, safeIgnored = [], isMerged, root }
     add(
       "path is the recorded one and inside the worktree folder",
       fine,
-      fine ? "" : `${entry.path} resolves to ${path}, or lies outside ${rootDir ?? "the worktree folder"}`,
+      fine ? "" : `${entry.path} resolves to ${path}, or lies outside ${rootDir ?? "the worktree folder"}. A short 8.3 name is refused on purpose.`,
     );
 
     const common = git(path, ["rev-parse", "--path-format=absolute", "--git-common-dir"]);
@@ -218,16 +218,33 @@ const isLink = (p) => {
 
 // Deletes a folder without ever following a link. A pnpm install holds junctions (Windows) or
 // symlinks to a shared store, and a recursive delete that enters one would erase files outside the
-// worktree. Every folder is re-resolved just before it is emptied, so a link swapped in after the
-// first check is still caught.
+// worktree. Each folder is checked to be a real folder still inside the target before it is read
+// and again before each child is deleted, so a link swapped in meanwhile is normally caught. The
+// check and the delete are separate calls, though: plain Node has no openat, so a swap in the gap
+// between them is not ruled out. Nothing else should be writing in a folder that is being removed.
 export function removeTree(target, rootDir) {
+  // A trailing separator makes lstat follow a link, so it would be entered instead of unlinked.
+  const start = target.length > 1 ? target.replace(/[\\/]+$/, "") : target;
+  if (!existsSync(start) && !isLink(start)) return;
   const rootReal = real(rootDir);
+  let base = null;
+  if (!isLink(start)) {
+    base = real(start);
+    if (!inside(rootReal, base)) throw new Error(`${start} resolves to ${base}, outside ${rootReal}; nothing was deleted through it`);
+  }
   const unlinkLink = (p) => {
     try {
       unlinkSync(p);
     } catch {
       rmdirSync(p); // a directory junction on Windows goes like an empty folder
     }
+  };
+  // Throws unless p is still a plain folder that resolves to base or below it.
+  const guard = (p) => {
+    const st = lstatSync(p);
+    if (st.isSymbolicLink() || !st.isDirectory()) throw new Error(`${p} changed while it was being deleted; stopped`);
+    const here = real(p);
+    if (!(same(here, base) || inside(base, here))) throw new Error(`${p} resolves to ${here}, outside ${base}; nothing was deleted through it`);
   };
   const drop = (p) => {
     const st = lstatSync(p);
@@ -241,13 +258,17 @@ export function removeTree(target, rootDir) {
         return unlinkSync(p);
       }
     }
-    const here = real(p);
-    if (!inside(rootReal, here)) throw new Error(`${p} resolves to ${here}, outside ${rootReal}; nothing was deleted through it`);
-    for (const name of readdirSync(p)) drop(join(p, name));
+    guard(p);
+    const names = readdirSync(p);
+    guard(p);
+    for (const name of names) {
+      guard(p);
+      drop(join(p, name));
+    }
     rmdirSync(p);
   };
-  if (!existsSync(target) && !isLink(target)) return;
-  drop(target);
+  if (base === null) return unlinkLink(start);
+  drop(start);
 }
 
 // Absolute paths of ignored folders and files that the safe list covers, as git sees them now.
@@ -266,7 +287,60 @@ function listedByGit(repoDir, path) {
 }
 
 // Git has dropped the worktree but the folder is still here, as after a remove that died halfway.
-export function checkOrphan(entry, { isMerged, root }) {
+// Files on disk that are not covered by the safe list. Links are listed, never followed.
+function leftovers(dir, safeEntries) {
+  const files = [];
+  const walk = (abs, rel) => {
+    for (const name of readdirSync(abs)) {
+      const r = rel ? `${rel}/${name}` : name;
+      if (r === ".git") continue; // the link file is checked on its own
+      const st = lstatSync(join(abs, name));
+      const isDir = st.isDirectory() && !st.isSymbolicLink();
+      if (unsafeIgnored([isDir ? `${r}/` : r], safeEntries).length === 0) continue;
+      if (isDir) walk(join(abs, name), r);
+      else files.push({ rel: r, plain: st.isFile() && !/[\r\n]/.test(r) });
+    }
+  };
+  walk(dir, "");
+  return files;
+}
+
+// Proves a folder holds only the branch's own committed files (plus safe-ignored junk), so that
+// deleting it loses nothing git could not restore. Returns the reasons it does not.
+function contentProblems(path, entry, repoDir, safeEntries) {
+  const tree = git(repoDir, ["ls-tree", "-r", "-z", "--full-tree", `refs/heads/${entry.branch}`]);
+  if (tree.code !== 0) return [`branch ${entry.branch} is gone locally, so the folder cannot be compared with it`];
+  const blobs = new Map();
+  for (const rec of tree.out.split("\0").filter(Boolean)) {
+    const m = /^(\d+) (\w+) ([0-9a-f]+)\t([\s\S]*)$/.exec(rec);
+    if (m) blobs.set(m[4], m[3]);
+  }
+  let files;
+  try {
+    files = leftovers(path, safeEntries);
+  } catch (e) {
+    return [`could not read the folder: ${e.message}`];
+  }
+  const problems = files.filter((f) => !f.plain || !blobs.has(f.rel)).map((f) => `${f.rel} is not a file of ${entry.branch}`);
+  const known = files.filter((f) => f.plain && blobs.has(f.rel));
+  if (known.length) {
+    const h = run("git", ["hash-object", "--no-filters", "--stdin-paths"], { cwd: repoDir, input: known.map((f) => join(path, f.rel)).join("\n") });
+    const hashes = h.code === 0 ? h.out.split(/\r?\n/) : [];
+    known.forEach((f, i) => {
+      if (hashes[i] === blobs.get(f.rel)) return;
+      // A checkout may have changed line endings; hash the way git would when committing.
+      let ok = false;
+      try {
+        const c = run("git", ["hash-object", `--path=${f.rel}`, "--stdin"], { cwd: repoDir, input: readFileSync(join(path, f.rel)) });
+        ok = c.code === 0 && c.out.trim() === blobs.get(f.rel);
+      } catch {}
+      if (!ok) problems.push(`${f.rel} differs from ${entry.branch}`);
+    });
+  }
+  return problems;
+}
+
+export function checkOrphan(entry, { isMerged, root, repoDir, safeIgnored = [] }) {
   const checks = [];
   const add = (name, ok, detail = "") => checks.push({ name, ok, detail });
   let path = null;
@@ -281,15 +355,33 @@ export function checkOrphan(entry, { isMerged, root }) {
     add(
       "path is the recorded one and inside the worktree folder",
       fine,
-      fine ? "" : `${entry.path} resolves to ${path}, or lies outside ${rootDir ?? "the worktree folder"}`,
+      fine ? "" : `${entry.path} resolves to ${path}, or lies outside ${rootDir ?? "the worktree folder"}. A short 8.3 name is refused on purpose.`,
     );
-    // A live link file means git lost track of a folder it still owns; leave that to a person.
-    let gitdir = null;
-    try {
-      gitdir = /^gitdir:\s*(.+)$/m.exec(readFileSync(join(path, ".git"), "utf8"))?.[1].trim() ?? null;
-    } catch {}
-    const alive = gitdir !== null && existsSync(gitdir);
-    add("git's record of it is gone", !alive, `${gitdir} still exists, so git did not forget this worktree. Run "git worktree repair" and try again.`);
+    if (fine) {
+      // A folder with its own repository, or a link to a git directory that still exists, is not
+      // something git forgot; leave it to a person.
+      let why = "";
+      let st = null;
+      try {
+        st = lstatSync(join(path, ".git"));
+      } catch {}
+      if (st?.isDirectory()) why = ".git is a folder here: this is a repository of its own, not a worktree git forgot";
+      else if (st) {
+        try {
+          const gitdir = /^gitdir:\s*(.+)$/m.exec(readFileSync(join(path, ".git"), "utf8"))?.[1].trim();
+          if (gitdir && existsSync(resolve(path, gitdir))) why = `${gitdir} still exists, so git did not forget this worktree. Run "git worktree repair" and try again`;
+        } catch {
+          why = ".git cannot be read";
+        }
+      }
+      add("git's record of it is gone", why === "", why);
+      const problems = contentProblems(path, entry, repoDir, safeIgnored);
+      add(
+        "the folder holds only the branch's own files",
+        problems.length === 0,
+        `${problems.slice(0, 10).join("; ")}${problems.length > 10 ? `; and ${problems.length - 10} more` : ""}`,
+      );
+    }
   }
   let merged = false;
   let detail = "";
@@ -300,6 +392,14 @@ export function checkOrphan(entry, { isMerged, root }) {
   }
   add("pull request is merged", merged, detail || `no merged pull request found for ${entry.branch}`);
   return checks;
+}
+
+// What a dry run says it would delete: the folder (or, for a tracked worktree, the safe-ignored paths first) and the branch.
+function wouldDelete(entry, orphan, safe) {
+  const lines = [];
+  if (!orphan) for (const p of safeIgnoredPaths(entry.path, safe)) lines.push(`delete  ${p}`);
+  lines.push(`delete  ${entry.path}${orphan ? " (git no longer lists it)" : ""}`, `delete  branch ${entry.branch}`);
+  return lines;
 }
 
 const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
@@ -332,7 +432,7 @@ export function removeWorktree({
   const rootDir = entry.root ?? defaultRoot(common);
   const orphan = existsSync(entry.path) && !listedByGit(repoDir, entry.path);
   const checks = orphan
-    ? checkOrphan(entry, { isMerged: mergedFn, root: defaultRoot(common) })
+    ? checkOrphan(entry, { isMerged: mergedFn, root: defaultRoot(common), repoDir, safeIgnored: safe })
     : checkRemove(entry, { repoDir, safeIgnored: safe, isMerged: mergedFn, root: defaultRoot(common) });
   const failed = checks.filter((c) => !c.ok);
   if (failed.length) {
@@ -348,7 +448,7 @@ export function removeWorktree({
     return {
       status: "ok",
       title: `dry run: would ${orphan ? "finish deleting" : "remove"} ${entry.path} and branch ${entry.branch}`,
-      lines: marks,
+      lines: [...marks, ...wouldDelete(entry, orphan, safe)],
       checks,
     };
   }
@@ -385,7 +485,6 @@ export function removeWorktree({
       return blocked(`Could not finish deleting ${entry.path}. Close any program using it and run remove again.`, [e.message]);
     }
   }
-  git(repoDir, ["worktree", "prune"]);
 
   // -D is safe only because the merge was checked above; a squash merge makes -d refuse.
   const hasBranch = git(repoDir, ["branch", "--list", entry.branch]).out.trim() !== "";

@@ -274,6 +274,7 @@ test("a safe entry with an inner slash is anchored to the repo root", () => {
 // Dependency installs hold links to folders outside the worktree. Removal must unlink them and
 // never delete through them. Junctions need no privilege on Windows; elsewhere a plain symlink does.
 const linkType = process.platform === "win32" ? "junction" : "dir";
+// Split so that tools which skip any text naming this folder do not skip this file.
 const DEPS = "node" + "_modules";
 
 function outsideFolder(name) {
@@ -351,6 +352,108 @@ test("a half-removed folder is refused when the recorded path leaves the worktre
   assert.ok(kept(outside));
   writeFileSync(file, original);
   assert.equal(remove("half-escape").status, "ok");
+});
+
+test("a half-removed folder with its own .git folder is refused", () => {
+  const { path } = make("orphan-repo");
+  makeGitForget("orphan-repo", path);
+  rmSync(join(path, ".git"), { force: true });
+  mkdirSync(join(path, ".git"));
+  writeFileSync(join(path, ".git", "HEAD"), "ref: refs/heads/main\n");
+  const res = remove("orphan-repo");
+  assert.equal(res.status, "blocked");
+  assert.match(res.reasons.join("\n"), /\.git is a folder/);
+  assert.ok(existsSync(path));
+  rmSync(join(path, ".git"), { recursive: true, force: true });
+  assert.equal(remove("orphan-repo").status, "ok");
+});
+
+test("a half-removed folder with an extra or changed file is refused", () => {
+  const { path } = make("orphan-dirty");
+  makeGitForget("orphan-dirty", path);
+  writeFileSync(join(path, "notes.txt"), "unsaved work");
+  let res = remove("orphan-dirty");
+  assert.equal(res.status, "blocked");
+  assert.match(res.reasons.join("\n"), /notes\.txt is not a file of task\/orphan-dirty/);
+  rmSync(join(path, "notes.txt"));
+
+  writeFileSync(join(path, "README.md"), "edited\n");
+  res = remove("orphan-dirty");
+  assert.equal(res.status, "blocked");
+  assert.match(res.reasons.join("\n"), /README\.md differs/);
+  assert.ok(existsSync(path));
+
+  // A tracked file that is missing is fine: git had already started deleting.
+  rmSync(join(path, "README.md"));
+  assert.equal(remove("orphan-dirty").status, "ok");
+  assert.equal(existsSync(path), false);
+});
+
+test("a half-removed folder whose relative gitdir still exists is refused", () => {
+  const { path } = make("orphan-live");
+  const gitdir = join(commonDirOf(work), "worktrees", "orphan-live");
+  git(work, "worktree", "unlock", path);
+  rmSync(join(path, ".git"), { force: true });
+  writeFileSync(join(path, ".git"), "gitdir: ./inner-gitdir\n");
+  mkdirSync(join(path, "inner-gitdir"));
+  // Make git forget it by hiding its record, so only the .git file could tell it is alive.
+  rmSync(gitdir, { recursive: true, force: true });
+  const res = remove("orphan-live");
+  assert.equal(res.status, "blocked");
+  assert.match(res.reasons.join("\n"), /still exists/);
+  assert.ok(existsSync(path));
+  rmSync(join(path, "inner-gitdir"), { recursive: true });
+  assert.equal(remove("orphan-live").status, "ok");
+});
+
+test("a half-removed folder is refused when its branch is gone", () => {
+  const { path } = make("orphan-nobranch");
+  makeGitForget("orphan-nobranch", path);
+  git(work, "branch", "-D", "task/orphan-nobranch");
+  const res = remove("orphan-nobranch");
+  assert.equal(res.status, "blocked");
+  assert.match(res.reasons.join("\n"), /gone locally/);
+  assert.ok(existsSync(path));
+  git(work, "branch", "task/orphan-nobranch", "origin/main");
+  const again = remove("orphan-nobranch");
+  assert.equal(again.status, "ok", JSON.stringify(again));
+});
+
+test("a dry run on a half-removed folder says what it would delete and deletes nothing", () => {
+  const outside = outsideFolder("outside-e");
+  const path = withDeps("orphan-dry", outside);
+  makeGitForget("orphan-dry", path);
+  const res = remove("orphan-dry", { dryRun: true, safeIgnored: [`${DEPS}/`] });
+  assert.equal(res.status, "ok", JSON.stringify(res));
+  assert.match(res.title, /would finish deleting/);
+  assert.match(res.lines.join("\n"), /delete .*orphan-dry/);
+  assert.match(res.lines.join("\n"), /delete {2}branch task\/orphan-dry/);
+  assert.ok(existsSync(path) && existsSync(join(path, DEPS)));
+  assert.ok(kept(outside));
+  assert.ok(registry().some((e) => e.task === "orphan-dry"));
+  assert.equal(remove("orphan-dry", { safeIgnored: [`${DEPS}/`] }).status, "ok");
+});
+
+test("remove unlinks a safe-ignored entry that is itself a link", () => {
+  const outside = outsideFolder("outside-f");
+  const { path } = make("self-link");
+  writeFileSync(join(path, ".gitignore"), `${DEPS}\n`); // no slash, so a link matches too
+  git(path, "add", ".gitignore");
+  git(path, "commit", "-q", "-m", "ignore deps");
+  symlinkSync(outside, join(path, DEPS), linkType);
+  const res = remove("self-link", { safeIgnored: [DEPS] });
+  assert.equal(res.status, "ok", JSON.stringify(res));
+  assert.equal(existsSync(path), false);
+  assert.ok(kept(outside));
+});
+
+test("removeTree given a link with a trailing separator unlinks it and keeps the target", () => {
+  const outside = outsideFolder("outside-g");
+  const link = join(rootDir, "link-g");
+  symlinkSync(outside, link, linkType);
+  removeTree(`${link}/`, rootDir);
+  assert.equal(existsSync(link), false);
+  assert.ok(kept(outside));
 });
 
 test("removeTree unlinks links without entering them and refuses a target outside the root", () => {
