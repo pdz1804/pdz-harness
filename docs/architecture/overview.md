@@ -34,7 +34,7 @@ updated: 2026-12-15
 | Agents | `agents/` | one skill each; installed for Claude Code and Codex |
 | Page template | `scripts/page/` | Google Fonts at view time |
 
-The kit has 14 skills. The delivery flow below uses `pdz-setup`, `pdz-spec`, `pdz-planning`, `pdz-cooking`, `pdz-reviewing`, `pdz-shipping`, `pdz-ticketing` and `pdz-leading`. The other six are called when their job comes up: `pdz-architecture`, `pdz-testing`, `pdz-debugging`, `pdz-docs`, `pdz-understanding` and `pdz-researching`.
+The kit has 14 skills. `pdz-setup` prepares a repo. The delivery flow below uses `pdz-spec`, `pdz-planning`, `pdz-cooking`, `pdz-reviewing`, `pdz-shipping`, `pdz-ticketing` and `pdz-leading`. The other six are called when their job comes up: `pdz-architecture`, `pdz-testing`, `pdz-debugging`, `pdz-docs`, `pdz-understanding` and `pdz-researching`.
 
 Rules between parts:
 - A skill never repeats a rule a script enforces. It names the command and says what to do with its answer.
