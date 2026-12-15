@@ -3,7 +3,7 @@ name: pdz-docs
 description: Use when the README, AGENTS.md or architecture pages may no longer match the code - after a rename, a new command or flag, a removed feature or a version bump - or when someone asks whether a repo's documentation is still true. Not for explaining something to a reader (pdz-understanding) or researching an open question (pdz-researching).
 license: MIT
 metadata:
-  version: 0.1.0
+  version: 0.2.0
 ---
 
 # pdz-docs
@@ -32,7 +32,7 @@ Below, `pdz <command>` means running the harness script. Its folder is `$PDZ_HOM
 
 | Page | Here |
 |---|---|
-| README, and other how-to pages the repo already has | correct them |
+| README | correct it |
 | `AGENTS.md` | keep it up to date, under 200 lines. pdz-setup creates it |
 | `CLAUDE.md` | only imports `AGENTS.md`; write the rule in `AGENTS.md` |
 | `docs/architecture/` | only correct text that no longer matches the code. A change of structure, or a new page, goes to pdz-architecture |
