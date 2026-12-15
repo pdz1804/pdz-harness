@@ -569,6 +569,32 @@ test("a tracked dependency-name symlink is compared before it can be unlinked", 
   assert.equal(res.status, "ok");
 });
 
+test("a tracked dependency symlink replaced by a file is refused", (t) => {
+  const probe = join(tmp, "symlink-probe-type");
+  try {
+    symlinkSync("target", probe);
+  } catch {
+    return t.skip("this system cannot create symlinks");
+  }
+  unlinkSync(probe);
+  const { path } = make("orphan-link-type");
+  const link = join(path, "venv");
+  symlinkSync("old-target", link);
+  git(path, "add", "venv");
+  git(path, "commit", "-q", "-m", "track dependency symlink type");
+  makeGitForget("orphan-link-type", path);
+  unlinkSync(link);
+  writeFileSync(link, "old-target");
+  let res = remove("orphan-link-type");
+  assert.equal(res.status, "blocked");
+  assert.match(why(res), /venv differs from task\/orphan-link-type \(file type\)/);
+  assert.ok(lstatSync(link).isFile());
+  unlinkSync(link);
+  symlinkSync("old-target", link);
+  res = remove("orphan-link-type");
+  assert.equal(res.status, "ok");
+});
+
 test("a tracked dependency symlink with a case-changed ancestor is not exempt", (t) => {
   const probe = join(tmp, "symlink-probe-case");
   try {

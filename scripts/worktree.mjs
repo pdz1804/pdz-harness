@@ -354,6 +354,9 @@ function contentProblems(path, entry, repoDir) {
       const blob = t.mode === "120000" ? git(repoDir, ["cat-file", "blob", t.sha]) : null;
       if (!blob || blob.code !== 0 || blob.out !== readlinkSync(abs)) problems.push(`${rel} differs from ${entry.branch}`);
     } else if (st.isFile()) {
+      if (t.mode !== "100644" && t.mode !== "100755") {
+        return problems.push(`${rel} differs from ${entry.branch} (file type)`);
+      }
       // An uncommitted chmod is a change too; Windows has no exec bit to compare.
       const execChanged = process.platform !== "win32" && (t.mode === "100644" || t.mode === "100755") && ((st.mode & 0o111) !== 0) !== (t.mode === "100755");
       if (execChanged) problems.push(`${rel} differs from ${entry.branch} (executable bit)`);
