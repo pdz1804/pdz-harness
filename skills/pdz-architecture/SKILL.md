@@ -53,6 +53,7 @@ Done when at least the top three needs have numbers. "Fast" or "scalable" is not
 ### 2. Parts and boundaries
 
 - Name each part, its one job, what it owns and what it may depend on.
+- A part that has code names its folder in backticks with a closing slash, like `src/api/`. Write only folders that exist in that form: `pdz repo-check` refuses a page that names a missing one.
 - Mark every boundary crossed at run time: process, network, trust, third party. Say what crosses it and in which format.
 - Start with the fewest parts that meet stage 1. Each extra one names the need that pays for it.
 

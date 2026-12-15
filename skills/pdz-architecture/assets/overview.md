@@ -19,9 +19,9 @@ Constraints: <what cannot change>.
 
 <A diagram, when it shows more than the table.>
 
-| Part | Job | Owns | Depends on |
-|---|---|---|---|
-| <part> | <one job> | <data or contract> | <parts, services> |
+| Part | Folder | Job | Owns | Depends on |
+|---|---|---|---|---|
+| <part> | <path, or "planned"> | <one job> | <data or contract> | <parts, services> |
 
 Boundaries: <what crosses each process, network or trust line, and in which format>.
 
@@ -33,16 +33,19 @@ Boundaries: <what crosses each process, network or trust line, and in which form
 
 | Data | Written by | Read by | Lives in | Kept for | Backup and restore | Sensitive |
 |---|---|---|---|---|---|---|
+| <data> | <part> | <parts> | <store> | <time> | <how, and last tried> | <what, or no> |
 
 ## Failure modes
 
 | What fails | User sees | Lost | Recovery | Signal |
 |---|---|---|---|---|
+| <part is slow or down> | <effect> | <what, or nothing> | <how> | <alert or check> |
 
 ## Decisions
 
 | Record | Choice | Status |
 |---|---|---|
+| <NNNN-title> | <what was chosen> | proposed |
 
 ## Risks
 
@@ -50,6 +53,7 @@ Worst first.
 
 | # | Risk and trigger | Evidence (`path:line`, measurement) or assumption | How we notice | Smallest fix |
 |---|---|---|---|---|
+| 1 | <what goes wrong, and when> | <evidence> | <metric and threshold> | <action> |
 
 ## Not checked
 
