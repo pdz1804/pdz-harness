@@ -367,7 +367,7 @@ function contentProblems(path, entry, repoDir) {
       if (r === ".git") continue; // the link file is checked on its own
       const st = lstatSync(join(abs, name));
       const folder = st.isDirectory() && !st.isSymbolicLink();
-      if (DEP_FOLDERS.has(name) && st.isSymbolicLink() && !tracked.has(nfc(r))) continue; // an untracked link holds nothing; it is only unlinked
+      if (DEP_FOLDERS.has(name) && st.isSymbolicLink() && !trackedPathsFolded.has(nfc(r).toLowerCase())) continue; // an untracked link holds nothing; it is only unlinked
       // A folder that git tracks anything in is compared like any other, so a file added beside the
       // tracked ones cannot hide behind the marker.
       if (DEP_FOLDERS.has(name) && folder && hasMarker(join(abs, name), name)) {

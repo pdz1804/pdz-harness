@@ -569,6 +569,35 @@ test("a tracked dependency-name symlink is compared before it can be unlinked", 
   assert.equal(res.status, "ok");
 });
 
+test("a tracked dependency symlink with a case-changed ancestor is not exempt", (t) => {
+  const probe = join(tmp, "symlink-probe-case");
+  try {
+    symlinkSync("target", probe);
+  } catch {
+    return t.skip("this system cannot create symlinks");
+  }
+  unlinkSync(probe);
+  const { path } = make("orphan-case-link");
+  const original = join(path, "Vendor");
+  mkdirSync(original);
+  const link = join(original, "venv");
+  symlinkSync("old-target", link);
+  git(path, "add", "Vendor/venv");
+  git(path, "commit", "-q", "-m", "track case-sensitive dependency symlink");
+  makeGitForget("orphan-case-link", path);
+  const intermediate = join(path, "vendor-temp");
+  const differentlyCased = join(path, "vendor");
+  renameSync(original, intermediate);
+  renameSync(intermediate, differentlyCased);
+  const renamedLink = join(differentlyCased, "venv");
+  unlinkSync(renamedLink);
+  symlinkSync("new-target", renamedLink);
+  const res = remove("orphan-case-link");
+  assert.equal(res.status, "blocked");
+  assert.match(why(res), /vendor\/venv is not a file of task\/orphan-case-link/);
+  assert.ok(lstatSync(renamedLink).isSymbolicLink());
+});
+
 test("only marked dependency folders are exempt", () => {
   const path = orphanWith("orphan-marks", {});
   const put = (rel, text = "x") => {
