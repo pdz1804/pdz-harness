@@ -2,6 +2,10 @@
 
 Every release has its notes in `docs/releases/`. This file lists them, newest first. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+- Fix: `worktree remove` unlinks junctions and symlinks without following them, and finishes a forgotten worktree only when its current branch tip matches a merged pull request and its contents pass the guard. See [the notes](docs/releases/v0.2.1.md).
+
 ## 0.2.0 - 2026-12-15
 
 - v0.2.0 work: tracking on GitHub, a lead skill, three agents and a one-command install. Six more skills (`pdz-architecture`, `pdz-testing`, `pdz-debugging`, `pdz-docs`, `pdz-understanding`, `pdz-researching`) make 14 in all. A `decider` setting can settle open choices, logged in `docs/decisions/log.md`. See [the notes](docs/releases/v0.2.0.md).

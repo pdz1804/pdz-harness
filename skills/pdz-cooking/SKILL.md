@@ -131,7 +131,7 @@ When `pdz merge-gate --pr <n>` exits 0, hand the pull request to pdz-shipping. G
 After pdz-shipping returns a passing table:
 
 1. Run `pdz worktree remove <task>`.
-2. If it refuses, read why. It never deletes unmerged or uncommitted work. Fix the cause or report it; never force.
+2. If it refuses, read why. It never deletes unmerged or uncommitted work. Fix the cause or report it; never force. If an earlier run died halfway, run it again: it finishes the folder git forgot, once the pull request is merged.
 3. With tracking on, the merge closed the issue; check that it did. Without tracking, mark the task done in the plan.
 
 ## Rules that do not bend
