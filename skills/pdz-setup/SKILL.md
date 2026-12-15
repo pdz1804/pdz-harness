@@ -74,7 +74,7 @@ Work through the failed items of `repo-check`, in this order. Use the templates 
    - `AGENTS.md` from [the template](assets/AGENTS.md), under 200 lines;
    - `CLAUDE.md` containing only `@AGENTS.md`;
    - `docs/decisions/`, `docs/specs/`, `plans/`;
-   - `docs/architecture/` with an overview (for app) and the test map `docs/architecture/tests.md`.
+   - `docs/architecture/` with an overview (for app; ask pdz-architecture to write it) and the test map `docs/architecture/tests.md` (ask pdz-testing to write it). While either skill is not installed, write that file here.
 3. **Hooks:**
    - pre-commit runs fast checks only: format, lint, secret scan, tests of changed files. Keep it under 10 seconds.
    - commit-msg checks Conventional Commits.

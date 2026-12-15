@@ -3,9 +3,9 @@
 id: 0002
 title: The repo standard
 status: proposed
-version: 1.0
+version: 1.1
 created: 2026-12-12
-updated: 2026-12-12
+updated: 2026-12-15
 target_release: v0.1.0
 ---
 
@@ -31,7 +31,7 @@ A repo cannot be protected before it has a main branch and a working check. `pdz
 
 ## The test map
 
-`pdz-setup` writes `docs/architecture/tests.md`: for backend, frontend, integration, contract and end to end, the command that runs it, where it runs and how its shards are joined. "Not needed" needs a reason. CI runs every command on the map, and the check fails when the map names a command that no job runs.
+`pdz-testing` writes `docs/architecture/tests.md` (`pdz-setup` does while that skill is not installed), and `pdz-setup` runs each of its commands in CI. It holds, for backend, frontend, integration, contract and end to end, the command that runs it, where it runs and how its shards are joined. "Not needed" needs a reason. CI runs every command on the map, and the check fails when the map names a command that no job runs.
 
 | When | What runs | Limit |
 |---|---|---|

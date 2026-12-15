@@ -19,6 +19,7 @@ export const SETTINGS_TEMPLATE = {
   footer: "",
   privateWords: [],
   reviewBot: { trigger: "", login: "" },
+  decider: "",
   worktreeRoot: "",
 };
 

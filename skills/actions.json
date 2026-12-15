@@ -2,7 +2,7 @@
   "repo-setup": "Create or change hooks, CI files, repo templates and branch rules",
   "spec": "Create or change a spec",
   "plan": "Create or change a release plan",
-  "decision": "Accept a decision record",
+  "decision": "Accept a decision record or add an entry to the decision log",
   "issue": "Create or change issues, labels, milestones and project boards",
   "worktree": "Create and remove task worktrees",
   "commit": "Commit, push, open a pull request and answer review comments",

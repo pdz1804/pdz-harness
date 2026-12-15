@@ -31,7 +31,7 @@ Below, `pdz <command>` means running the harness script. Its folder is `$PDZ_HOM
 Never rely on memory of an earlier session. Read, in this order:
 
 1. `AGENTS.md`, and the newest folder in `plans/`.
-2. With tracking on: `pdz track status`. With tracking off: the Status column of the plan.
+2. With tracking on: `pdz track status`, and the `Decision:` comments on the release issue and open task issues. With tracking off: the Status column of the plan.
 3. `gh pr list`, then `pdz merge-gate --pr <n>` for each open one.
 4. `pdz worktree list`.
 
@@ -44,7 +44,7 @@ Take the first row that applies.
 | You find | Do | With |
 |---|---|---|
 | no spec for the goal | write it | pdz-spec |
-| a spec and no plan | plan it, then **stop for the owner's approval** | pdz-planning |
+| a spec and no plan | plan it, then get it approved (see "Decide without the owner") | pdz-planning |
 | an approved plan and no issues (tracking on) | create them | pdz-ticketing |
 | an open pull request with findings or red checks | fix them | a worker |
 | an open pull request without a verdict | review it | a reviewer |
@@ -52,7 +52,7 @@ Take the first row that applies.
 | ready tasks | build them | workers |
 | every task done | release | pdz-shipping |
 
-When the owner has already approved the plan, or said not to wait, do not ask again.
+When the plan is already approved, or the owner said not to wait, do not ask again.
 
 ## 3. Hand out work
 
@@ -79,13 +79,36 @@ After a second failure on the same task, stop and report it. The same brief sent
 
 ## 5. Loop, and when to stop
 
-Go back to step 1 after each result. Stop and ask the owner when:
+Go back to step 1 after each result. Without a `decider` (below), stop and ask the owner when:
 - the plan needs approval, or a change would alter the spec;
 - only `human-only`, blocked or needs-detail tasks remain;
 - a release, a deploy or anything that cannot be undone is next and was not already approved;
 - a task changes login, money, personal data or a security rule, before it is merged.
 
 While one thing waits for the owner, go on with what does not depend on it.
+
+## Decide without the owner
+
+When `~/.pdz/settings.json` names a `decider`, never put a question to the owner. For each choice the owner would otherwise make, including approving a plan, changing a spec and accepting a decision record:
+1. Write the question and each option so it stands alone. Hand them to a fresh agent of the kind `decider` names, without your own preference.
+2. Act on its answer, and record it at once as an issue comment starting `Decision:`, on the task's issue or else the release issue, with nothing private in it. With tracking off, write the log row straight away.
+3. Have pdz-planning copy those comments into `docs/decisions/log.md` in the next plan update, and always before the release. Do not add rows in a task's branch: two branches adding rows would conflict.
+4. A choice that is hard to undo also gets a decision record. The decider may accept the record; doing the irreversible thing still waits for the owner.
+
+When no fresh agent of that kind can answer, do not decide it yourself: list it under "waits for the owner".
+
+A decider never stands in for the owner before these. List the item under "waits for the owner" and go on with other work:
+- tagging or publishing a release, deploying, or a merge that does either by itself;
+- force-pushing or rewriting history;
+- deleting anything the harness did not create;
+- changing branch rules, secrets, token scopes or repo visibility;
+- spending money;
+- sending anything to a person or an outside service in the owner's name. Pushing, pull requests, issues and review requests in the repo being worked on are not this: pdz-cooking, pdz-ticketing and pdz-shipping own them;
+- merging a change to login, money, personal data or a security rule;
+- taking or relabelling a `human-only` task;
+- anything else that cannot be undone, or when unsure whether it can.
+
+The report ends with what was decided and where it is logged, not with a question.
 
 ## Report
 
