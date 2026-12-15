@@ -34,9 +34,9 @@ In `files` mode:
 
 - The plan's Status column holds `todo` and `done`. There is no `tasks.md`.
 - `pdz-planning` alone writes marks in the plan. A task's pull request never edits `plans/<release>/plan.md`, so two tasks never collide on it. After a wave of merges the lead asks `pdz-planning` for one plan-update pull request that writes every mark.
-- `pdz track status` shows the truth before the mark exists, from git facts. A task matches a worktree or branch whose name starts with the lowercased task id followed by `-` or the end of the name, so `t1` never matches `t10`. A worktree or branch of the task means in progress; an open pull request from it means in review; a merged pull request from it means done. Nothing of this is committed.
-- The facts are read on one machine. Without `gh`, `status` cannot see pull requests and prints "review unknown" for them.
-- `track check` reports every row that disagrees with what was derived, and `track release` refuses while one does.
+- `pdz track status` shows the truth before the mark exists, from git facts, in this order: a merged pull request from the task's branch means done, an open one means in review, a worktree or branch means in progress, else todo. A closed pull request that was not merged does not count as done. Nothing of this is committed. A task matches by the registry's `task` field, after the `task/` prefix, and the worktree must be named `<id>` or `<id>-...` in lowercase, so `t1` never matches `t10`. Merged pull requests are found with `gh pr list --head <branch> --state merged`, which also works for a deleted branch.
+- The facts are read on one machine. Without `gh` the derived state is "unknown", `status` prints it, and `check` and `release` say "cannot verify" instead of "disagree".
+- `track check` reports every row that disagrees with what was derived, and `track release` refuses while one does. `track move` refuses `in-progress`, `review` and `blocked`, which are derived and never written; `todo` and `done` are written only by `pdz-planning` in its plan-update pull request. Needs-detail and blocked show as a `Note` text on the plan row, not as a state.
 - `sync`, `labels` and `board` refuse with a message that names the setting. `status`, `move` and `release` work on the Status column.
 - `sync` keeps rows already marked done as they are when a plan later moves to `github`.
 

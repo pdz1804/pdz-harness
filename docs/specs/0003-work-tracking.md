@@ -30,7 +30,7 @@ Specs and plans are files, but the state of the work lives in chat sessions. Whe
 |---|---|---|
 | 1 | turn a ready plan into tracked work | one command creates the release milestone, a release issue and one sub-issue per task; running it twice creates nothing new |
 | 2 | see where the work stands | one command gives each task one state, worked out from GitHub |
-| 3 | stop two agents taking the same task | taking a taken, waiting or person-only task is refused |
+| 3 | stop two agents taking the same task | taking a taken, waiting or person-only task is refused (`github` mode only; in `files` mode the lead assigns tasks and no guard exists) |
 | 4 | trace a merged change back to its promise | a pull request without a linked issue is refused where the tracker is `github`, including a config that has only the old `tracking: true` key |
 | 5 | trust that "released" means finished | a release is refused while a task is open; afterwards the milestone is closed |
 | 6 | notice when records drift | one command lists each record somebody forgot |
@@ -38,7 +38,7 @@ Specs and plans are files, but the state of the work lives in chat sessions. Whe
 | 8 | hand a whole goal to one lead agent | it reads the state, gives tasks to workers and a fresh reviewer, and stops where only I may decide |
 | 9 | install with one command | `npx` on any of the three systems puts the skills and agents in place |
 | 10 | keep using repos that do not use issues | with `tracker: "files"` (or no setting) no skill needs GitHub issues, labels or a board; `sync`, `labels` and `board` refuse with a message that says so |
-| 11 | see where the work stands without issues | `status` reads the plan's Status column and corrects it from git: a task is in progress when a worktree or branch of that task exists, in review when a pull request from its branch is open, and done when a pull request from its branch is merged; none of this is committed. After each wave of merges `track check` reports no row out of step, and `track release` passes only once the plan's marks match the merged pull requests |
+| 11 | see where the work stands without issues | `status` reads the plan's Status column and corrects it from git, in this order: a merged pull request from the task's branch means done, an open one means in review, a worktree or branch means in progress, else todo; a closed pull request that was not merged does not count as done. Between a merge and the plan-update pull request `track check` lists exactly the merged tasks whose marks are not written, and after it lists none; `track release` passes only once the marks match. Without `gh` the state is "unknown" and `check` and `release` say "cannot verify", not "disagree" |
 | 12 | switch between the two modes | one setting changes the mode; a wrong value stops the tools instead of picking a mode; the old `tracking` key still works until it is removed, and `repo-check` warns about it; moving a plan to `github` with `sync` keeps rows already done as they are |
 
 ## Not in scope
@@ -50,6 +50,9 @@ Specs and plans are files, but the state of the work lives in chat sessions. Whe
 ## Constraints
 
 - In `files` mode only `pdz-planning` writes a task's mark in the plan. A task's pull request never edits `plans/<release>/plan.md`; the lead asks `pdz-planning` for one plan-update pull request after each wave.
+- In `files` mode `track move` refuses `in-progress`, `review` and `blocked`: they are derived and never written. `todo` and `done` are written only in `pdz-planning`'s plan-update pull request (`move ... done` runs there). A task that needs detail or is blocked shows it in a `Note` text on its plan row, written by `pdz-planning`; it is not a state.
+- A plan-update pull request is not a task: in `files` mode it has no closing line, and in `github` mode it carries the `no-issue` label.
+- Matching a task to git facts applies after the `task/` prefix and reads the `task` field of the worktree registry. The worktree is seen only when it is named `<id>` or `<id>-...`, lowercased, so `t1` never matches `t10`. Merged pull requests are found with `gh pr list --head <branch> --state merged`, which also works for a deleted branch.
 - The git facts are read on one machine: another computer's worktree is invisible, and without `gh` a review or a merge cannot be seen, so `status` prints "review unknown" there.
 - The setting is strict: `tracker` is exactly `files` or `github`, `tracking` is a boolean, two keys that disagree are an error, and an error stops `merge-gate`, `track` and `repo-check`.
 - No packages: scripts use Node built-ins and `gh` (decision 0003).

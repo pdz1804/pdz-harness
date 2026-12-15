@@ -182,7 +182,7 @@ Gate for a candidate: seen in **>= 3 sessions on >= 2 different days** (>= 2 pro
 | Held-out | Draft from the oldest sessions, test on the newest | Skill still fires | A |
 | Retire | Track later use; deprecate, never delete, after N sessions with zero triggers | | A (https://arxiv.org/html/2605.22148v1) |
 
-### B6. Proposed contract and stages
+### B6. Proposed contract and stages (superseded in two points: exemplars are off by default, and the digest ledger holds at most 5000 digests)
 
 **Input:** `{agents: ["claude","codex","gemini"], sinceDays: 90, minSessions: 3, minDays: 2, outDir: "<harness home>/improve"}`. Roots resolved from env overrides first, then defaults.
 **Output:** `candidates.json` (id, kind: skill | agent | workflow | rule, evidence counts, dates, estimated saved effort, redacted exemplar digests), `drafts/<id>/SKILL.md`, `drafts/<id>/evals.json`, `report.md`. Never raw text.
