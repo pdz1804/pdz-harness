@@ -1,6 +1,6 @@
 import "./git-env.mjs";
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { after, before } from "node:test";
@@ -340,6 +340,23 @@ test("a half-removed folder is not finished while its pull request is unmerged",
   assert.equal(remove("half-unmerged").status, "ok");
 });
 
+test("a reused branch is not removed when its current tip differs from the merged pull request", () => {
+  const { path, branch } = make("orphan-advanced");
+  makeGitForget("orphan-advanced", path);
+  const mergedHead = git(work, "rev-parse", `refs/heads/${branch}`);
+  git(work, "switch", "-q", branch);
+  git(work, "-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "--allow-empty", "-q", "-m", "advance after merge");
+  git(work, "switch", "-q", "main");
+  const res = remove("orphan-advanced", { isMerged: (_branch, head) => head === mergedHead });
+  assert.equal(res.status, "blocked");
+  assert.match(res.reasons.join("\n"), /no merged pull request/);
+  assert.ok(existsSync(path));
+  assert.notEqual(git(work, "rev-parse", `refs/heads/${branch}`), mergedHead);
+  // Restore the branch tip so the normal cleanup fixture can be removed safely.
+  git(work, "update-ref", `refs/heads/${branch}`, mergedHead);
+  assert.equal(remove("orphan-advanced").status, "ok");
+});
+
 test("a half-removed folder is refused when the recorded path leaves the worktree folder", () => {
   const outside = outsideFolder("outside-c");
   const { path } = make("half-escape");
@@ -367,6 +384,19 @@ test("a half-removed folder with its own .git folder is refused", () => {
   assert.ok(existsSync(path));
   rmSync(join(path, ".git"), { recursive: true, force: true });
   assert.equal(remove("orphan-repo").status, "ok");
+});
+
+test("a malformed .git pointer is refused, while an absent pointer is safe", () => {
+  const { path } = make("orphan-bad-pointer");
+  makeGitForget("orphan-bad-pointer", path);
+  rmSync(join(path, ".git"), { force: true });
+  writeFileSync(join(path, ".git"), "not a worktree pointer\n");
+  let res = remove("orphan-bad-pointer");
+  assert.equal(res.status, "blocked");
+  assert.match(res.reasons.join("\n"), /\.git is not a valid worktree pointer/);
+  assert.ok(existsSync(path));
+  rmSync(join(path, ".git"));
+  assert.equal(remove("orphan-bad-pointer").status, "ok");
 });
 
 test("a half-removed folder with an extra or changed file is refused", () => {
@@ -454,6 +484,22 @@ test("a half-removed folder with submodule content is refused; an empty one is f
   rmSync(join(path, "sub", "wip.txt"));
   assert.equal(remove("orphan-sub").status, "ok");
   assert.equal(existsSync(path), false);
+});
+
+test("a marked dependency folder that is itself a submodule is never exempt", () => {
+  const { path } = make("orphan-sub-venv");
+  git(path, "update-index", "--add", "--cacheinfo", `160000,${git(path, "rev-parse", "HEAD")},venv`);
+  git(path, "commit", "-q", "-m", "add a marked dependency submodule");
+  makeGitForget("orphan-sub-venv", path);
+  mkdirSync(join(path, "venv"));
+  writeFileSync(join(path, "venv", "pyvenv.cfg"), "home = python\n");
+  writeFileSync(join(path, "venv", "uncommitted.txt"), "keep me\n");
+  const res = remove("orphan-sub-venv");
+  assert.equal(res.status, "blocked");
+  assert.match(why(res), /venv is a submodule folder with content/);
+  assert.ok(existsSync(join(path, "venv", "uncommitted.txt")));
+  rmSync(join(path, "venv"), { recursive: true });
+  assert.equal(remove("orphan-sub-venv").status, "ok");
 });
 
 test("only marked dependency folders are exempt", () => {
@@ -642,6 +688,19 @@ test("removeTree given a link with a trailing separator unlinks it and keeps the
   assert.ok(kept(outside));
 });
 
+test("removeTree keeps a Unix sibling whose name ends in a backslash", (t) => {
+  if (process.platform === "win32") return t.skip("backslash is a path separator on Windows");
+  const literal = join(rootDir, "tree-backslash\\");
+  const sibling = join(rootDir, "tree-backslash");
+  mkdirSync(literal, { recursive: true });
+  mkdirSync(sibling, { recursive: true });
+  writeFileSync(join(literal, "target.txt"), "target\n");
+  writeFileSync(join(sibling, "sibling.txt"), "keep\n");
+  removeTree(literal, rootDir);
+  assert.equal(existsSync(literal), false);
+  assert.ok(existsSync(join(sibling, "sibling.txt")));
+});
+
 test("removeTree unlinks links without entering them and refuses a target outside the root", () => {
   const outside = outsideFolder("outside-d");
   const inner = join(rootDir, "tree-d");
@@ -661,6 +720,13 @@ test("removeTree unlinks links without entering them and refuses a target outsid
   removeTree(alias, rootDir);
   assert.equal(existsSync(alias), false);
   assert.ok(kept(outside));
+
+  const parentAlias = join(rootDir, "parent-alias-d");
+  symlinkSync(outside, parentAlias, linkType);
+  const nestedAlias = join(outside, "nested-alias");
+  symlinkSync(outsideFolder("outside-nested"), nestedAlias, linkType);
+  assert.throws(() => removeTree(join(parentAlias, "nested-alias"), rootDir), /outside/);
+  assert.ok(lstatSync(nestedAlias).isSymbolicLink());
 });
 
 test("glob and negated safe entries cover nothing", () => {

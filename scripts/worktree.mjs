@@ -202,7 +202,8 @@ export function checkRemove(entry, { repoDir, safeIgnored = [], isMerged, root }
   let merged = false;
   let detail = "";
   try {
-    merged = Boolean(isMerged(entry.branch));
+    const head = git(repoDir, ["rev-parse", `refs/heads/${entry.branch}`]);
+    merged = head.code === 0 && Boolean(isMerged(entry.branch, head.out.trim()));
   } catch (e) {
     detail = `could not ask GitHub: ${e.message}`;
   }
@@ -226,9 +227,14 @@ const isLink = (p) => {
 // between them is not ruled out. Nothing else should be writing in a folder that is being removed.
 export function removeTree(target, rootDir) {
   // A trailing separator makes lstat follow a link, so it would be entered instead of unlinked.
-  const start = target.length > 1 ? target.replace(/[\\/]+$/, "") : target;
+  const trailingSeparators = process.platform === "win32" ? /[\\/]+$/ : /\/+$/;
+  const start = target.length > 1 ? target.replace(trailingSeparators, "") : target;
   if (!existsSync(start) && !isLink(start)) return;
   const rootReal = real(rootDir);
+  const parentReal = real(dirname(start));
+  if (!(same(rootReal, parentReal) || inside(rootReal, parentReal))) {
+    throw new Error(`${dirname(start)} resolves to ${parentReal}, outside ${rootReal}; nothing was deleted through it`);
+  }
   let base = null;
   if (!isLink(start)) {
     base = real(start);
@@ -358,7 +364,8 @@ function contentProblems(path, entry, repoDir) {
       // A folder that git tracks anything in is compared like any other, so a file added beside the
       // tracked ones cannot hide behind the marker.
       const prefix = `${nfc(r)}/`;
-      if (DEP_FOLDERS.has(name) && folder && hasMarker(join(abs, name), name) && ![...tracked.keys()].some((k) => k.startsWith(prefix))) {
+      const trackedFolder = tracked.has(nfc(r)) || [...tracked.keys()].some((k) => k.startsWith(prefix));
+      if (DEP_FOLDERS.has(name) && folder && hasMarker(join(abs, name), name) && !trackedFolder) {
         continue;
       }
       if (folder) {
@@ -429,10 +436,14 @@ export function checkOrphan(entry, { isMerged, root, repoDir }) {
       if (st?.isDirectory()) why = ".git is a folder here: this is a repository of its own, not a worktree git forgot";
       else if (st) {
         try {
-          const gitdir = /^gitdir:\s*(.+)$/m.exec(readFileSync(join(path, ".git"), "utf8"))?.[1].trim();
-          if (gitdir && existsSync(resolve(path, gitdir))) why = `${gitdir} still exists, so git did not forget this worktree. Run "git worktree repair" and try again`;
+          if (st.isSymbolicLink() || !st.isFile()) throw new Error();
+          const pointer = readFileSync(join(path, ".git"), "utf8");
+          const match = /^gitdir: ([^\r\n]+)\r?\n?$/.exec(pointer);
+          if (!match) throw new Error();
+          const gitdir = match[1];
+          if (existsSync(resolve(path, gitdir))) why = `${gitdir} still exists, so git did not forget this worktree. Run "git worktree repair" and try again`;
         } catch {
-          why = ".git cannot be read";
+          why = ".git is not a valid worktree pointer";
         }
       }
       add("git's record of it is gone", why === "", why);
@@ -447,7 +458,8 @@ export function checkOrphan(entry, { isMerged, root, repoDir }) {
   let merged = false;
   let detail = "";
   try {
-    merged = Boolean(isMerged(entry.branch));
+    const head = git(repoDir, ["rev-parse", `refs/heads/${entry.branch}`]);
+    merged = head.code === 0 && Boolean(isMerged(entry.branch, head.out.trim()));
   } catch (e) {
     detail = `could not ask GitHub: ${e.message}`;
   }
@@ -468,9 +480,9 @@ const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 
 
 function ghMerged(repoDir) {
   const gh = makeGh((cmd, args) => run(cmd, args, { cwd: repoDir }));
-  return (branch) => {
-    const prs = gh.json(["pr", "list", "--head", branch, "--state", "merged", "--json", "number,mergeCommit"]);
-    return Array.isArray(prs) && prs.some((p) => p.mergeCommit);
+  return (branch, headOid) => {
+    const prs = gh.json(["pr", "list", "--head", branch, "--state", "merged", "--json", "headRefOid,mergeCommit"]);
+    return Array.isArray(prs) && prs.some((p) => p.mergeCommit && p.headRefOid === headOid);
   };
 }
 
