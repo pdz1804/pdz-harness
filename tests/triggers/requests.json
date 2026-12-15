@@ -337,5 +337,31 @@
       "measure why our test suite is slow",
       "judge whether this pull request is safe to merge"
     ]
+  },
+  "pdz-debugging": {
+    "use": [
+      "the app crashes on startup and I have no idea why",
+      "find the root cause of this wrong total on the invoice page",
+      "this test passes on my laptop and fails in CI, figure out why",
+      "one request in fifty times out, track down the cause",
+      "the export bug is back after we fixed it last month, why",
+      "the nightly job started failing yesterday and nothing obvious changed",
+      "memory keeps growing until the worker dies, work out where it leaks",
+      "prove what is causing this race condition before anyone patches it",
+      "the page got three times slower after the last update, find the reason",
+      "here is a stack trace from a user, reproduce it and explain it"
+    ],
+    "avoid": [
+      "our suite is flaky in several places, make it steady",
+      "the test run is too slow, decide how many shards it needs",
+      "design tests for the retry logic",
+      "add a test that refuses a duplicate order",
+      "CI is red on my PR because of a lint error, make it pass",
+      "the cause is known, fix the off-by-one and open a pull request",
+      "apply this patch and ship the fix for the login bug",
+      "review my bug fix before I merge it",
+      "explain how the retry logic works",
+      "the last release broke checkout, roll it back now"
+    ]
   }
 }
