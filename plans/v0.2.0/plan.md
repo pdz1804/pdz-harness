@@ -1,6 +1,6 @@
 ---
 title: v0.2.0, tracked work, a lead agent and a one-command install
-status: in-progress
+status: done
 release: v0.2.0
 created: 2026-12-15
 updated: 2026-12-15
