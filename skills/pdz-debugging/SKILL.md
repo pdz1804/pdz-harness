@@ -1,6 +1,6 @@
 ---
 name: pdz-debugging
-description: Use when something fails and nobody knows why yet - a crash, a wrong result, a red CI job, a flaky or slow run, a bug that came back. Reproduces the symptom and proves its root cause with evidence. Not for shipping the fix (pdz-cooking), designing a test suite (pdz-testing) or judging a change (pdz-reviewing).
+description: Use when something fails and nobody knows why yet - a crash, a wrong result, a red CI job, a flaky or slow run, a bug that came back. Gives the proven root cause and a test that fails because of it. Not for shipping the fix (pdz-cooking), designing a test suite (pdz-testing) or judging a change (pdz-reviewing).
 license: MIT
 metadata:
   version: 0.1.0
@@ -79,7 +79,7 @@ Before changing anything, write each idea in this table:
 
 An idea with nothing that could disprove it is not ready. Test first the one that is cheapest to rule out.
 
-Done when at least one hypothesis says what would disprove it.
+Done when every hypothesis in the table has a "Disproven if" and a test that could show it.
 
 ### 5. Test one thing at a time
 
