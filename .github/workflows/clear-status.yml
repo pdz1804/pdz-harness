@@ -21,6 +21,10 @@ jobs:
     steps:
       - name: Remove the status labels
         run: |
+          set -euo pipefail
+          # Assigned first so a jq failure stops the step instead of reading as "no labels".
+          names=$(jq -r '.issue.labels[].name | select(startswith("status:"))' "$GITHUB_EVENT_PATH")
           while IFS= read -r label; do
+            [ -n "$label" ] || continue
             gh issue edit "$NUMBER" --remove-label "$label"
-          done < <(jq -r '.issue.labels[].name | select(startswith("status:"))' "$GITHUB_EVENT_PATH")
+          done <<< "$names"

@@ -360,6 +360,10 @@ test("with tracking on, a repo needs a workflow that clears status labels on clo
     assert.equal(item().status, "pass");
     put(root, { [CLEAR_PATH]: CLEAR.replace("    types: [closed]\n", "    types:\n      - closed\n") });
     assert.equal(item().status, "pass", "block list of types");
+    put(root, { [CLEAR_PATH]: CLEAR.replace("  issues:\n    types: [closed]\n", "  issues:\n") });
+    assert.equal(item().status, "pass", "no types filter");
+    put(root, { [CLEAR_PATH]: CLEAR.replace("  issues:\n    types: [closed]\n", "  - issues\n").replace("on:\n", "on: [issues]\n").replace("  - issues\n", "") });
+    assert.equal(item().status, "pass", "inline list");
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

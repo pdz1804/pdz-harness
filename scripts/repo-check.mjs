@@ -409,11 +409,13 @@ function runsOnIssueClosed(text) {
   let end = on + 1;
   while (end < lines.length && !/^\S/.test(lines[end])) end++;
   const sec = lines.slice(on, end);
+  // Without a "types" filter the trigger fires for every issue event, closing included.
+  const fires = (t) => !/\btypes\b/.test(t) || /\bclosed\b/.test(t);
   const at = sec.findIndex((l, i) => i > 0 && /^\s*issues["']?\s*:/.test(l));
-  if (at < 0) return /\bissues\b/.test(sec[0]) && /\bclosed\b/.test(sec[0]);
+  if (at < 0) return /\bissues\b/.test(sec[0]) && fires(sec[0]);
   const body = [sec[at].replace(/^\s*issues["']?\s*:/, "")];
   for (let j = at + 1; j < sec.length && (!sec[j].trim() || indentOf(sec[j]) > indentOf(sec[at])); j++) body.push(sec[j]);
-  return /\bclosed\b/.test(body.join("\n"));
+  return fires(body.join("\n"));
 }
 
 // A job on the close trigger that reads status labels and runs "gh issue edit --remove-label"; naming the labels in an echo removes nothing.
