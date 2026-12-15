@@ -2,7 +2,7 @@
 
 Every release has its notes in `docs/releases/`. This file lists them, newest first. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## 0.2.1 - 2026-12-15
 
 - Fix: `worktree remove` unlinks junctions and symlinks without following them, and finishes a forgotten worktree only when its current branch tip matches a merged pull request and its contents pass the guard. See [the notes](docs/releases/v0.2.1.md).
 
