@@ -10,7 +10,7 @@ metadata:
 
 Explains one thing to one reader. The guide is worth reading only if the reader can check it, so every claim points to where it came from.
 
-It changes no code and no repo docs. When the owner wants the guide kept in a repo, hand it to pdz-cooking.
+It changes no code and no existing repo docs. The only file it may add to a repo is its own guide (see "Output"), and pdz-cooking commits it.
 
 Below, `pdz <command>` means running the harness script. Its folder is `$PDZ_HOME` when set, otherwise `.pdz` in the home folder:
 - bash: `node "${PDZ_HOME:-$HOME/.pdz}/harness/scripts/pdz.mjs" <command>`
@@ -27,7 +27,7 @@ Below, `pdz <command>` means running the harness script. Its folder is `$PDZ_HOM
 
 ## Output
 
-- A guide in Markdown, kept in a working folder outside any repo.
+- A guide in Markdown. When the guide explains the repo you work in, or code that repo depends on, keep the source in `docs/guides/` and commit it through pdz-cooking. Otherwise keep it in a working folder outside every repo.
 - A reading page built from it (see "Reading page" below).
 
 ## Rules for sources
@@ -116,4 +116,4 @@ A published page may be seen by others: ask first when the subject is private. N
 
 ## Report
 
-The reader and purpose, the page link or path, the commit or version read, and what stays unverified or open.
+The reader and purpose, where the guide source is, the page link or path, the commit or version read, and what stays unverified or open.
