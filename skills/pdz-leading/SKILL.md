@@ -91,7 +91,7 @@ While one thing waits for the owner, go on with what does not depend on it.
 
 When `~/.pdz/settings.json` names a `decider`, never put a question to the owner. For each choice the owner would otherwise make, including approving a plan, changing a spec and accepting a decision record:
 1. Write the question and each option so it stands alone. Hand them to a fresh agent of the kind `decider` names, without your own preference.
-2. Act on its answer, and record it at once as an issue comment starting `Decision:`, on the task's issue or else the release issue, with nothing private in it. With tracking off, hand the log row to pdz-planning for the next plan update.
+2. Act on its answer, and record it at once as an issue comment starting `Decision:`, on the task's issue or else the release issue, with nothing private in it. With tracking off, have pdz-planning write the log row at once.
 3. Have pdz-planning copy those comments into `docs/decisions/log.md` in the next plan update, and always before the release. Do not add rows in a task's branch: two branches adding rows would conflict.
 4. A choice that is hard to undo also gets a decision record. The decider may accept the record; doing the irreversible thing still waits for the owner.
 
