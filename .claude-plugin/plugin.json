@@ -1,0 +1,8 @@
+{
+  "name": "pdz",
+  "version": "0.2.0",
+  "description": "Skills, agents and gate scripts that take coding work from spec to tracked, reviewed release",
+  "author": { "name": "pdz1804" },
+  "license": "MIT",
+  "repository": "https://github.com/pdz1804/pdz-harness"
+}

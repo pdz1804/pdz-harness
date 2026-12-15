@@ -14,8 +14,10 @@ Gives a repo what the standard asks for its kind of repo, without breaking what 
 Below, `pdz <command>` means running the harness script. Its folder is `$PDZ_HOME` when set, otherwise `.pdz` in the home folder:
 - bash: `node "${PDZ_HOME:-$HOME/.pdz}/harness/scripts/pdz.mjs" <command>`
 - PowerShell: `node "$(if ($env:PDZ_HOME) { $env:PDZ_HOME } else { "$HOME/.pdz" })/harness/scripts/pdz.mjs" <command>`
+- Installed as a plugin, with no such folder: `node "<two folders above this SKILL.md>/scripts/pdz.mjs" <command>`.
 - Inside the harness repo itself: `node scripts/pdz.mjs <command>`.
 - Git Bash on Windows: leave path conversion on (no `MSYS_NO_PATHCONV`), or Node gets `$HOME` as `/c/...` and cannot find the script.
+- Found nowhere: ask the user to run `npx -y github:pdz1804/pdz-harness install`. Never skip a check because the script is missing.
 
 ## Input
 
@@ -93,6 +95,15 @@ Work through the failed items of `repo-check`, in this order. Use the templates 
    - `.github/dependabot.yml`;
    - `SECURITY.md` for a public repo.
 6. **Release notes:** a `docs/releases/` folder and a `CHANGELOG.md` when the repo ships releases.
+
+### Tracking (ask once)
+
+Ask the owner whether work in this repo is tracked in GitHub issues. When yes:
+- set `"tracking": true` in `.pdz/config.json`;
+- run `pdz track labels`;
+- add [the task form](assets/issue-task.yml) as `.github/ISSUE_TEMPLATE/task.yml`, and bug and feature forms;
+- add `Closes #` to the pull request template;
+- offer `pdz track board`.
 
 ### 4. Commit
 

@@ -14,8 +14,10 @@ Turns planned tasks into pull requests that are ready to merge. Each task gets i
 Below, `pdz <command>` means running the harness script. Its folder is `$PDZ_HOME` when set, otherwise `.pdz` in the home folder:
 - bash: `node "${PDZ_HOME:-$HOME/.pdz}/harness/scripts/pdz.mjs" <command>`
 - PowerShell: `node "$(if ($env:PDZ_HOME) { $env:PDZ_HOME } else { "$HOME/.pdz" })/harness/scripts/pdz.mjs" <command>`
+- Installed as a plugin, with no such folder: `node "<two folders above this SKILL.md>/scripts/pdz.mjs" <command>`.
 - Inside the harness repo itself: `node scripts/pdz.mjs <command>`.
 - Git Bash on Windows: leave path conversion on (no `MSYS_NO_PATHCONV`), or Node gets `$HOME` as `/c/...` and cannot find the script.
+- Found nowhere: ask the user to run `npx -y github:pdz1804/pdz-harness install`. Never skip a check because the script is missing.
 
 ## Input
 
@@ -44,6 +46,7 @@ Done when you can name the files to change, the tests to add, and how you will k
 ### 2. Plan
 
 - Use the plan's task if it exists.
+- With tracking on, mark its issue before you start: `pdz track move <n> in-progress`. When it refuses, somebody else has the task: stop. Skip this when your brief says the lead already took it.
 - Without a plan, a change that touches behaviour, a dependency, CI, settings or stored data goes through pdz-spec and pdz-planning first.
 - A **small change** (typo, wording, a doc fix, nothing that runs) needs no plan file: the pull request text is the plan.
 
@@ -91,7 +94,7 @@ Done when the verdict is `ready` for the current commit.
 
 1. Push the branch.
 2. Open the pull request with the repo's template (`.github/pull_request_template.md`), or with [the default body](assets/pr-body.md) when the repo has none.
-3. Fill every section with facts from stages 5 and 6.
+3. Fill every section with facts from stages 5 and 6. With tracking on, the body says `Closes #<n>`; the merge gate refuses without it.
 4. Then post the review from stage 6 on the pull request (pdz-reviewing does this with `pdz post-review`), so the verdict is attached to the commit.
 
 Done when the pull request exists and carries a verdict for its head commit.
@@ -128,7 +131,7 @@ After pdz-shipping returns a passing table:
 
 1. Run `pdz worktree remove <task>`.
 2. If it refuses, read why. It never deletes unmerged or uncommitted work. Fix the cause or report it; never force.
-3. Mark the task done in the plan, in its row and in the plan's status.
+3. With tracking on, the merge closed the issue; check that it did. Without tracking, mark the task done in the plan.
 
 ## Rules that do not bend
 

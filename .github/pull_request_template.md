@@ -1,6 +1,8 @@
 ## What and why
 
-<!-- One or two sentences. Link the spec, plan or issue. -->
+<!-- One or two sentences. Link the spec or plan. -->
+
+Closes #
 
 ## How it was checked
 

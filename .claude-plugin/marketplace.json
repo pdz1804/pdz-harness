@@ -1,0 +1,5 @@
+{
+  "name": "pdz-harness",
+  "owner": { "name": "pdz1804" },
+  "plugins": [{ "name": "pdz", "source": "./", "description": "Spec, plan, cook, review, ship and track coding work" }]
+}

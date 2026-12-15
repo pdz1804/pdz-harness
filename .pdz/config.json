@@ -1,11 +1,12 @@
 {
   "kind": "small",
-  "requiredChecks": ["test (ubuntu-latest)", "test (windows-latest)", "checks", "secrets", "workflows", "pages"],
+  "requiredChecks": ["test (ubuntu-latest)", "test (windows-latest)", "test (macos-latest)", "checks", "secrets", "workflows", "pages"],
   "gateJob": "gate",
   "skippable": {},
   "knownLogLines": [],
   "humanApproval": false,
   "reviewBot": true,
+  "tracking": true,
   "worktreeSafeIgnored": ["node_modules/", ".pdz/out/"],
   "testMap": "docs/architecture/tests.md"
 }

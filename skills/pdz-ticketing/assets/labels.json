@@ -1,0 +1,14 @@
+[
+  { "name": "type:release", "color": "5319e7", "description": "Parent issue of one release" },
+  { "name": "type:task", "color": "c2e0c6", "description": "One task of a release plan" },
+  { "name": "type:bug", "color": "d73a4a", "description": "Something behaves wrongly" },
+  { "name": "type:feature", "color": "1d76db", "description": "Something people can newly do" },
+  { "name": "priority:p0", "color": "b60205", "description": "Blocks the release" },
+  { "name": "priority:p1", "color": "d93f0b", "description": "Needed for the release" },
+  { "name": "priority:p2", "color": "fbca04", "description": "Can wait for a later release" },
+  { "name": "status:in-progress", "color": "0e8a16", "description": "Someone is working on it" },
+  { "name": "status:blocked", "color": "e99695", "description": "Cannot go on; a comment says why" },
+  { "name": "status:needs-detail", "color": "e4e669", "description": "Not clear enough to start" },
+  { "name": "human-only", "color": "b60205", "description": "Only a person may do this" },
+  { "name": "no-issue", "color": "cfd3d7", "description": "Pull request that needs no issue" }
+]

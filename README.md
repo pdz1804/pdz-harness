@@ -1,6 +1,6 @@
 # pdz-harness
 
-Skills and scripts that take coding work from a spec to a tested release, for **Claude Code** and **Codex**, in any repo.
+Skills and scripts that take coding work from a spec to a tested release, for any coding agent, in any repo, on Windows, macOS and Linux.
 
 Each risky step has one owner skill, and every yes-or-no rule is a script: work cannot be merged while a job is unfinished, a log has an unexplained error, or a review comment is open.
 
@@ -14,6 +14,10 @@ Each risky step has one owner skill, and every yes-or-no rule is a script: work 
 | `pdz-cooking` | Turn one or more planned tasks into pull requests, each in its own worktree |
 | `pdz-reviewing` | Judge one change: a verdict, a summary, and comments on the exact lines |
 | `pdz-shipping` | Merge, release, test what was released, undo it |
+| `pdz-ticketing` | Track a plan as GitHub issues, a milestone and a board |
+| `pdz-leading` | Drive a whole goal, handing work to worker and reviewer subagents |
+
+Three agents come with them: `pdz-lead`, `pdz-worker` and `pdz-reviewer`.
 
 The scripts behind them:
 
@@ -25,19 +29,28 @@ The scripts behind them:
 | `post-review` | every line comment lands on a changed line |
 | `skill-check` | skill names, sizes and links are right, and each action has exactly one owner |
 | `private-check` | no secret, home folder, private link or private word is in the files |
+| `track` | a plan becomes issues once, a taken task is not taken twice, and a release has no open task |
 | `page` | a Markdown document turned into a reading page reads well in light, dark and phone width |
 
 ## Install
 
-Needs Node 22 or later, git, and the GitHub CLI (`gh`).
+Needs Node 22 or later, git, and the GitHub CLI (`gh`). The same line works on Windows, macOS and Linux:
 
 ```sh
-git clone https://github.com/pdz1804/pdz-harness
-cd pdz-harness
-node scripts/pdz.mjs install
+npx -y github:pdz1804/pdz-harness install
 ```
 
-This links each `skills/pdz-*` folder into `~/.claude/skills` (Claude Code) and `~/.agents/skills` (Codex), and links the repo to `~/.pdz/harness` so skills can call the scripts. A `pdz-*` folder that the installer did not create is never touched. Then fill in `~/.pdz/settings.json`:
+| Coding agent | Where it finds the skills |
+|---|---|
+| Claude Code | `~/.claude/skills`, agents in `~/.claude/agents` |
+| Codex | `~/.agents/skills`, agents in `~/.codex/agents` |
+| Cursor, GitHub Copilot CLI, opencode, Antigravity, Gemini CLI | `~/.agents/skills`, as their documentation states; not tried by us |
+
+Claude Code can use the plugin marketplace instead: `/plugin marketplace add pdz1804/pdz-harness`, then `/plugin install pdz@pdz-harness`.
+
+To work on the harness itself, clone it and run `node scripts/pdz.mjs install`, which links to your clone. A `pdz-*` folder or file that the installer did not create is never touched. Upgrade by running the command again (or `git pull` in a clone). Remove everything with `npx -y github:pdz1804/pdz-harness install --uninstall`.
+
+Then fill in `~/.pdz/settings.json`:
 
 | Setting | Used for |
 |---|---|
@@ -47,9 +60,9 @@ This links each `skills/pdz-*` folder into `~/.claude/skills` (Claude Code) and 
 | `reviewBot` | `trigger` (the comment that asks your review bot) and `login` (its account) |
 | `worktreeRoot` | where task worktrees are created |
 
-Upgrade with `git pull`. Remove everything the installer added with `node scripts/pdz.mjs install --uninstall`.
-
 ## Use
+
+Give the lead a goal: `/pdz-leading build <what>`. Or call one step yourself.
 
 In Claude Code, type `/pdz-cooking` (or any skill name). In Codex, type `$pdz-cooking`. Both tools also pick a skill on their own when your request matches its description.
 
@@ -64,7 +77,7 @@ npm run check   # everything CI checks
 ## How it is built
 
 - [Architecture](docs/architecture/overview.md) and [test map](docs/architecture/tests.md)
-- [Decisions](docs/decisions/), [specs](docs/specs/) and the [v0.1.0 plan](plans/v0.1.0/plan.md)
+- [Decisions](docs/decisions/), [specs](docs/specs/) and the [plans](plans/)
 - [Security policy](SECURITY.md)
 
 MIT licence.

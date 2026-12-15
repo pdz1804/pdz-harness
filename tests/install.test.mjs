@@ -1,6 +1,6 @@
 import "./git-env.mjs";
 import assert from "node:assert/strict";
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmdirSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmdirSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -249,6 +249,63 @@ test("main --uninstall --dry-run keeps the links", async () => {
     assert.ok(existsSync(join(s.opts.claudeDir, "pdz-a", "SKILL.md")));
   } finally {
     process.stdout.write = real;
+    s.done();
+  }
+});
+
+test("agents are installed for Claude Code and, as TOML, for Codex, and removed again", () => {
+  const s = setup();
+  try {
+    mkdirSync(join(s.repo, "agents"));
+    writeFileSync(join(s.repo, "agents", "pdz-x.md"), '---\nname: pdz-x\ndescription: Does "x"\n---\n\nUse C:\\\\tmp and """quotes""".\n');
+    const opts = { ...s.opts, claudeAgentsDir: join(s.base, "ca"), codexAgentsDir: join(s.base, "xa") };
+    assert.equal(install(opts).code, 0);
+    assert.equal(install(opts).code, 0, "a second run replaces what it made");
+    const toml = readFileSync(join(s.base, "xa", "pdz-x.toml"), "utf8");
+    assert.match(toml, /^name = "pdz-x"\ndescription = "Does \\"x\\""\ndeveloper_instructions = """\n/);
+    assert.ok(!toml.slice(toml.indexOf('"""') + 3, -4).includes('"""'), "the body cannot end the string early");
+    writeFileSync(join(s.base, "ca", "pdz-x.md"), "mine now");
+    assert.equal(uninstall({ home: s.home }).code, 1);
+    assert.equal(readFileSync(join(s.base, "ca", "pdz-x.md"), "utf8"), "mine now");
+    assert.ok(!existsSync(join(s.base, "xa", "pdz-x.toml")));
+  } finally {
+    s.done();
+  }
+});
+
+test("run from an npx cache, the files are copied to the pdz home, and a refused run copies nothing", () => {
+  const s = setup();
+  try {
+    const cached = join(s.base, "_npx", "pkg");
+    cpSync(s.repo, cached, { recursive: true });
+    const taken = join(s.opts.claudeDir, "pdz-a");
+    mkdirSync(taken, { recursive: true });
+    assert.equal(install({ ...s.opts, repo: cached }).code, 1);
+    assert.ok(!existsSync(join(s.home, "source")));
+    rmSync(taken, { recursive: true });
+    assert.equal(install({ ...s.opts, repo: cached }).code, 0);
+    rmSync(join(s.base, "_npx"), { recursive: true });
+    assert.ok(existsSync(join(s.opts.claudeDir, "pdz-b", "SKILL.md")), "the skills outlive the cache");
+    assert.equal(uninstall({ home: s.home }).code, 0);
+    assert.ok(!existsSync(join(s.home, "source")));
+  } finally {
+    s.done();
+  }
+});
+
+test("a source folder pdz did not make is neither overwritten nor removed", () => {
+  const s = setup();
+  try {
+    const mine = join(s.home, "source", "notes.txt");
+    mkdirSync(join(s.home, "source"), { recursive: true });
+    writeFileSync(mine, "keep");
+    const cached = join(s.base, "_npx", "pkg");
+    cpSync(s.repo, cached, { recursive: true });
+    assert.equal(install({ ...s.opts, repo: cached }).code, 1);
+    assert.equal(install(s.opts).code, 0);
+    assert.equal(uninstall({ home: s.home }).code, 0);
+    assert.equal(readFileSync(mine, "utf8"), "keep");
+  } finally {
     s.done();
   }
 });

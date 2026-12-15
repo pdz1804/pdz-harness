@@ -8,6 +8,7 @@ import { dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { fileURLToPath } from "node:url";
 import { EXIT, print, runMain } from "./lib/cli.mjs";
+import { parseFrontMatter } from "./lib/frontmatter.mjs";
 import { pdzHome } from "./lib/settings.mjs";
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -62,6 +63,33 @@ export function hashDir(dir) {
   return h.digest("hex");
 }
 
+const sha = (data) => createHash("sha256").update(data).digest("hex");
+
+// Codex reads agents as TOML; the Markdown file stays the one source.
+export function codexAgent(markdown) {
+  const { data, body } = parseFrontMatter(markdown);
+  const block = body.trim().replace(/\\/g, "\\\\").replace(/"""/g, '""\\"');
+  return `name = ${JSON.stringify(data.name)}\ndescription = ${JSON.stringify(data.description)}\ndeveloper_instructions = """\n${block}\n"""\n`;
+}
+
+export function agentsOf(repo) {
+  const dir = join(repo, "agents");
+  return existsSync(dir) ? readdirSync(dir).filter((f) => f.startsWith("pdz-") && f.endsWith(".md")).sort() : [];
+}
+
+// npx runs us from a cache that may vanish, so the files are copied somewhere that stays.
+export const fromCache = (repo) => /[\\/](_npx|node_modules)[\\/]/.test(repo);
+const VENDORED = ["package.json", "skills", "scripts", "agents", "LICENSE"];
+const OURS = ".pdz-copy";
+export function vendor(repo, home) {
+  const to = join(home, "source");
+  rmSync(to, { recursive: true, force: true });
+  mkdirSync(to, { recursive: true });
+  writeFileSync(join(to, OURS), "made by the pdz installer; safe to delete\n");
+  for (const name of VENDORED) if (existsSync(join(repo, name))) cpSync(join(repo, name), join(to, name), { recursive: true });
+  return to;
+}
+
 const makeLink = (target, path) => symlinkSync(target, path, WIN ? "junction" : "dir");
 
 // Removes the link itself and never the folder behind it.
@@ -93,14 +121,20 @@ function whyNotOurs(item) {
   const st = tryLstat(item.path);
   if (!st) return null;
   if (item.kind === "link") return st.isSymbolicLink() ? null : `${item.path} was a link we made but is now a folder; move it away first`;
+  if (item.kind === "file") return !st.isFile() || sha(readFileSync(item.path)) !== item.hash ? `${item.path} was changed by hand; copy your changes out or remove it, then run install again` : null;
   if (st.isSymbolicLink() || !st.isDirectory()) return `${item.path} was a copy we made but was replaced; move it away first`;
   return hashDir(item.path) === item.hash ? null : `${item.path} was changed by hand; copy your changes out or remove it, then run install again`;
 }
 
-function wanted({ repo, claudeDir, codexDir, copy, home }) {
+function wanted({ repo, claudeDir, codexDir, claudeAgentsDir, codexAgentsDir, copy, home }) {
   const items = [{ path: join(home, "harness"), kind: "link", target: repo }];
   for (const skill of skillsOf(repo)) {
     for (const dir of [claudeDir, codexDir]) items.push({ path: join(dir, skill), kind: copy ? "copy" : "link", target: join(repo, "skills", skill) });
+  }
+  for (const file of agentsOf(repo)) {
+    const text = readFileSync(join(repo, "agents", file), "utf8");
+    if (claudeAgentsDir) items.push({ path: join(claudeAgentsDir, file), kind: "file", target: join(repo, "agents", file), content: text });
+    if (codexAgentsDir) items.push({ path: join(codexAgentsDir, file.replace(/\.md$/, ".toml")), kind: "file", target: join(repo, "agents", file), content: codexAgent(text) });
   }
   return items;
 }
@@ -133,6 +167,10 @@ function place(a) {
     makeLink(a.target, a.path);
     return { path: a.path, kind: "link", target: a.target };
   }
+  if (a.kind === "file") {
+    writeFileSync(a.path, a.content);
+    return { path: a.path, kind: "file", target: a.target, hash: sha(a.content) };
+  }
   cpSync(a.target, a.path, { recursive: true });
   return { path: a.path, kind: "copy", target: a.target, hash: hashDir(a.path) };
 }
@@ -142,10 +180,15 @@ function drop(item) {
   else rmSync(item.path, { recursive: true, force: true });
 }
 
-export function install(opts) {
-  const { actions, refusals, manifest } = planInstall(opts);
+export function install(given) {
+  // Refusals depend only on what is already there, so they are settled before anything is copied.
+  const first = planInstall(given).refusals;
+  const source = join(given.home, "source");
+  if (fromCache(given.repo) && tryLstat(source) && !existsSync(join(source, OURS))) first.push(`${source} already exists and was not made by pdz; move it or remove it`);
+  if (first.length) return { code: EXIT.BLOCKED, result: { status: "blocked", title: "nothing was changed", reasons: first } };
+  const opts = !given.dryRun && fromCache(given.repo) ? { ...given, repo: vendor(given.repo, given.home) } : given;
+  const { actions, manifest } = planInstall(opts);
   const lines = actions.map((a) => `${a.op} ${a.kind} ${a.path} -> ${a.target}`);
-  if (refusals.length) return { code: EXIT.BLOCKED, result: { status: "blocked", title: "nothing was changed", reasons: refusals } };
   if (opts.dryRun) return { code: EXIT.OK, result: { status: "ok", title: "dry run, nothing was changed", lines } };
 
   mkdirSync(opts.home, { recursive: true });
@@ -166,6 +209,7 @@ export function install(opts) {
 }
 
 export function uninstall({ home, dryRun = false }) {
+  const vendored = join(home, "source");
   const manifest = readManifest(home);
   if (!manifest) return { code: EXIT.OK, result: { status: "ok", title: "nothing installed", lines: [] } };
   const lines = [];
@@ -187,6 +231,7 @@ export function uninstall({ home, dryRun = false }) {
   }
   if (!dryRun && keep.length) writeManifest(home, { ...manifest, items: keep });
   else if (!dryRun) rmSync(manifestFile(home), { force: true });
+  if (!dryRun && !keep.length && existsSync(join(vendored, OURS))) rmSync(vendored, { recursive: true, force: true });
   const blocked = reasons.length > 0;
   return { code: blocked ? EXIT.BLOCKED : EXIT.OK, result: { status: blocked ? "blocked" : "ok", title: blocked ? "some items were left in place" : dryRun ? "dry run, nothing was changed" : "uninstalled; settings.json was kept", lines, reasons } };
 }
@@ -234,6 +279,8 @@ export async function main(argv) {
     home: pdzHome(),
     claudeDir: resolve(values["claude-dir"] ?? join(homedir(), ".claude", "skills")),
     codexDir: resolve(values["codex-dir"] ?? join(homedir(), ".agents", "skills")),
+    claudeAgentsDir: values["claude-dir"] ? undefined : join(homedir(), ".claude", "agents"),
+    codexAgentsDir: values["codex-dir"] ? undefined : join(process.env.CODEX_HOME || join(homedir(), ".codex"), "agents"),
     copy: !!values.copy,
     dryRun: !!values["dry-run"],
   };
