@@ -2,7 +2,7 @@ import "./git-env.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { board, COLUMNS } from "../scripts/lib/board.mjs";
-import { check, derive, findDrift, marker, move, parsePlan, readLabels, release, rewritePlan, sync } from "../scripts/track.mjs";
+import { check, derive, findDrift, marker, move, parsePlan, readLabels, release, rewritePlan, status, sync } from "../scripts/track.mjs";
 
 const PLAN = `---
 title: v1.2.0, a goal
@@ -172,6 +172,22 @@ test("a task that lost its parent is linked again, not created again", () => {
   sync({ gh, planText: first.text, planPath: "p.md" });
   assert.equal(writesOf(gh, "issue create").length, 0);
   assert.deepEqual(writesOf(gh, "issue edit").map((a) => a[2]), [String(gh.issues[2].number)]);
+});
+
+test("a task moved to another release or parent is left where it is", () => {
+  const gh = fake();
+  const first = sync({ gh, planText: PLAN, planPath: "p.md" });
+  Object.assign(gh.issues[1], { linked: false, milestone: { title: "v1.3.0" } });
+  Object.assign(gh.issues[2], { linked: false, parent: { number: 999 } });
+  gh.writes.length = 0;
+  sync({ gh, planText: first.text, planPath: "p.md" });
+  assert.equal(writesOf(gh, "issue edit").length, 0);
+});
+
+test("reading a large repo is not refused", () => {
+  const gh = fake({ issues: Array.from({ length: 1500 }, (_, i) => ({ number: i, body: "", state: "OPEN", labels: [] })) });
+  assert.equal(check({ gh }).status, "ok");
+  assert.equal(status({ gh }).status, "ok");
 });
 
 test("a cut-off issue list stops the sync, and odd task numbers are refused", () => {

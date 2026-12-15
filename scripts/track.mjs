@@ -22,6 +22,8 @@ const splitRow = (line) => line.trim().replace(/^\|/, "").replace(/\|$/, "").spl
 
 // The task table is the one under "## Tasks"; its last column is Status before the first sync and Issue after.
 export const LIMIT = 1000;
+// gh pages a plain list itself, so reading a whole repo can go far higher than a milestone search.
+const ALL = 100_000;
 
 export function parsePlan(text) {
   const { data } = parseFrontMatter(text);
@@ -114,8 +116,9 @@ function refusePrivate(texts, words) {
 
 // A list cut off at the limit would make a second copy of whatever fell outside it, so it is refused.
 export function listIssues(gh, release, fields = "number,title,state,body,labels,milestone,createdAt") {
-  const found = gh.json(["issue", "list", "--state", "all", "--limit", String(LIMIT), "--json", fields, ...(release ? ["--milestone", release] : [])]) ?? [];
-  if (found.length >= LIMIT) throw new Error(`more than ${LIMIT - 1} issues${release ? ` in ${release}` : ""}: the list is incomplete, so nothing was done`);
+  const limit = release ? LIMIT : ALL;
+  const found = gh.json(["issue", "list", "--state", "all", "--limit", String(limit), "--json", fields, ...(release ? ["--milestone", release] : [])]) ?? [];
+  if (found.length >= limit) throw new Error(`more than ${limit - 1} issues${release ? ` in ${release}` : ""}: the list is incomplete, so nothing was done`);
   return found;
 }
 const slugOf = (gh) => gh.text(["repo", "view", "--json", "nameWithOwner", "-q", ".nameWithOwner"]).trim();
@@ -126,6 +129,11 @@ export const readLabels = () => JSON.parse(readFileSync(LABELS_FILE, "utf8"));
 export function ensureLabels(gh, labels) {
   for (const l of labels) gh.text(["label", "create", l.name, "--color", l.color, "--description", l.description, "--force"]);
   return labels.map((l) => l.name);
+}
+
+function isStray(gh, number, release) {
+  const issue = gh.json(["issue", "view", String(number), "--json", "parent,milestone"]);
+  return !issue.parent && issue.milestone?.title === release;
 }
 
 export function sync({ gh, planText, planPath, words = [], labels = readLabels(), dryRun = false }) {
@@ -161,11 +169,12 @@ export function sync({ gh, planText, planPath, words = [], labels = readLabels()
     ?? create(plan.title, `${marker(plan.release, "release")}\nPlan: \`${planPath}\`.\n\nOne sub-issue per task. This issue closes when the release is out.`, ["type:release"]);
 
   // gh creates the issue first and links the parent second; a failure between the two leaves a task on its own.
+  // A task that has another parent, or has moved to another release, was put there on purpose.
   const linked = new Set(byTask.has("release") ? (gh.json(["api", `repos/${slug}/issues/${parent}/sub_issues?per_page=100`]) ?? []).map((i) => i.number) : []);
   const numbers = {};
   for (const t of plan.tasks) {
     const known = t.issue || byTask.get(t.id)?.number;
-    if (known && !linked.has(known)) {
+    if (known && !linked.has(known) && isStray(gh, known, plan.release)) {
       gh.text(["issue", "edit", String(known), "--parent", String(parent)]);
       lines.push(`linked #${known} to #${parent}`);
     }
