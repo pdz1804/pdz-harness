@@ -30,7 +30,7 @@ A repo cannot be protected before it has a main branch and a working check. `pdz
 
 ## The test map
 
-`pdz-setup` writes `docs/architecture/tests.md`: for backend, frontend, integration, contract and end to end, the command that runs it, where it runs and how its shards are joined. "Not needed" needs a reason. CI runs every command on the map, and the check fails when the map names a command that no job runs.
+`pdz-testing` writes `docs/architecture/tests.md`, and `pdz-setup` runs each of its commands in CI. It holds, for backend, frontend, integration, contract and end to end, the command that runs it, where it runs and how its shards are joined. "Not needed" needs a reason. CI runs every command on the map, and the check fails when the map names a command that no job runs.
 
 | When | What runs | Limit |
 |---|---|---|

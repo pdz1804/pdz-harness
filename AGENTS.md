@@ -23,7 +23,7 @@ Node 22 or later. No packages: scripts use Node's built-in modules only (decisio
 | Shared scripts | `scripts/<command>.mjs`, helpers in `scripts/lib/` |
 | Agent definitions | `agents/`, thin: each points at a skill |
 | Tests | `tests/<command>.test.mjs` |
-| Why we chose something | `docs/decisions/` |
+| Why we chose something | `docs/decisions/`; choices made for the owner in `docs/decisions/log.md` |
 | What we build | `docs/specs/` |
 | How and when | `plans/vX.Y.Z/` |
 | How it fits together | `docs/architecture/` |

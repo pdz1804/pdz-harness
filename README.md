@@ -59,6 +59,7 @@ Then fill in `~/.pdz/settings.json`:
 | `privateWords` | words that must never reach a public repo |
 | `reviewBot` | `trigger` (the comment that asks your review bot) and `login` (its account) |
 | `worktreeRoot` | where task worktrees are created |
+| `decider` | the agent that settles open choices for you, such as `a fresh agent on the strongest model`. Empty means the lead asks you. Each choice is logged in `docs/decisions/log.md` |
 
 ## Use
 

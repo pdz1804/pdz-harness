@@ -1,0 +1,11 @@
+# Decision log
+
+Choices made for the owner while they were away, oldest first. Add rows at the end; never rewrite one. A choice that is hard to undo also gets a numbered decision record here.
+
+| Date | Release, issue or PR | Question | Decision | Reason | Decided by | How to undo |
+|---|---|---|---|---|---|---|
+| 2026-12-15 | v0.2.0 | Move the six unbuilt skills to a later release, or keep them? | Keep them and add them as plan tasks | They were promised for this release | owner | Move the rows to a v0.3.0 plan |
+| 2026-12-15 | v0.2.0 | Only add the tasks, or build the skills too? | Build them now; do not tag | They are this release's unfinished work | decider | Revert their pull requests |
+| 2026-12-15 | v0.2.0 | How to split the work | A shared contract first, then one pull request per skill, three workers at most, a fresh reviewer each | No two tasks share a file after the contract | decider | Merge the remaining tasks into one |
+| 2026-12-15 | v0.2.0 | Where are delegated decisions recorded? | This file, written by pdz-planning | The lead owns no action, and readers already look in this folder | decider | Move the rows elsewhere |
+| 2026-12-15 | v0.2.0 | Overlaps between the six skills and the existing ones | The owner table in spec 0001 names one writer for each | One action has one owner | decider | Change the table and the skills together |

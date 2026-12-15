@@ -161,6 +161,7 @@ test("settings template is written once and never overwritten", () => {
       footer: "",
       privateWords: [],
       reviewBot: { trigger: "", login: "" },
+      decider: "",
       worktreeRoot: "",
     });
     writeFileSync(file, '{"coAuthor":"mine"}');

@@ -30,6 +30,7 @@ Below, `pdz <command>` means running the harness script. Its folder is `$PDZ_HOM
 - `plans/vX.Y.Z/research.md` when the plan needed research: each finding with its source.
 - `docs/decisions/NNNN-title.md` for each hard-to-undo choice, from [the decision template](assets/decision.md).
 - When the repo tracks work (`"tracking": true`), a plan that pdz-ticketing can turn into issues.
+- A row in `docs/decisions/log.md` for each choice made for the owner: date, work, question, decision, reason, decided by (owner, decider or lead), how to undo.
 - A reading page of the plan (see "Reading page" below).
 
 ## Stages
@@ -46,14 +47,14 @@ Below, `pdz <command>` means running the harness script. Its folder is `$PDZ_HOM
 ### 2. Research what is open
 
 - List what you do not know yet that the plan depends on: library behaviour, limits, prices, an API's real answers.
-- Find out from current docs, the source, or a small experiment.
+- Find out from current docs, the source, or a small experiment. A question that needs several sources goes to pdz-researching, and its report becomes `research.md`.
 - Write each finding in `research.md` with its link or command, and mark what is proven and what is assumed.
 
 ### 3. Decisions
 
 - A choice needs a decision record when it is hard to undo, or when people would argue about it later: storage, framework, a public format, a security model, a dependency.
 - Use [the decision template](assets/decision.md): context, options with their trade-offs, the decision, consequences.
-- A new decision starts as `proposed`. It becomes `accepted` when the owner, or the reviewer the owner named for judgement calls, agrees.
+- A new decision starts as `proposed`. It becomes `accepted` when the owner, or the `decider` named in `~/.pdz/settings.json`, agrees. pdz-architecture drafts records; accepting them stays here.
 - Never rewrite an accepted decision. Write a new one, and set the old one to `replaced by NNNN`.
 
 ### 4. Tasks

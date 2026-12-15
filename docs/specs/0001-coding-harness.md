@@ -2,9 +2,9 @@
 id: 0001
 title: One harness of coding skills for any repo
 status: proposed
-version: 1.0
+version: 1.1
 created: 2026-12-12
-updated: 2026-12-12
+updated: 2026-12-15
 target_release: v0.1.0 and v0.2.0
 ---
 
@@ -65,7 +65,11 @@ Each action has one owner. Every other skill hands over.
 | Create or change hooks, CI files, templates and branch rules | `pdz-setup` |
 | Create or change a spec | `pdz-spec` |
 | Create or change a release plan | `pdz-planning` |
-| Accept a decision record | `pdz-architecture`; until it exists, `pdz-planning` |
+| Accept a decision record, or add an entry to the decision log | `pdz-planning`; `pdz-architecture` only drafts `proposed` records |
+| Write the test map and choose the shard count | `pdz-testing`; `pdz-setup` wires each listed command into CI |
+| Change the structure described in `docs/architecture/` | `pdz-architecture`; `pdz-docs` only corrects text that no longer matches the code; `pdz-setup` asks for the first page |
+| `AGENTS.md` | `pdz-setup` creates it, `pdz-docs` keeps it up to date |
+| Research that needs several sources | `pdz-researching`; its report becomes the plan's `research.md` |
 | Create or change issues, labels, milestones and project boards | `pdz-ticketing` |
 | Create and remove worktrees | `pdz-cooking` |
 | Commit, push, open a pull request, answer review comments | `pdz-cooking` |
