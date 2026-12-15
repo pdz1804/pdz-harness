@@ -41,7 +41,7 @@ One developer, or a small team, who works with Claude Code and Codex in many rep
 
 | Skill | One job | Input | Output | Not for |
 |---|---|---|---|---|
-| `pdz-setup` | Bring a repo up to the standard | a folder, empty or not | a pass/fail list, then the missing files, hooks, CI, branch rules, test map and first architecture page | designing the system (`pdz-architecture`) |
+| `pdz-setup` | Bring a repo up to the standard | a folder, empty or not | a pass/fail list, then the missing files, hooks, CI and branch rules | designing the system (`pdz-architecture`) |
 | `pdz-spec` | Say what to build and for whom | an idea or a request | `docs/specs/NNNN-name.md` | how to build it (`pdz-planning`) |
 | `pdz-planning` | Say how to build it, and in which release | a spec | `plans/vX.Y.Z/` | writing code (`pdz-cooking`) |
 | `pdz-cooking` | Turn one or more planned tasks into pull requests | a plan, or tickets | code, tests and an open pull request per task | merging (`pdz-shipping`) |
@@ -58,7 +58,7 @@ One developer, or a small team, who works with Claude Code and Codex in many rep
 
 ## Who may do what
 
-Each action has one owner. Every other skill hands over.
+Each action has one owner. Every other skill hands over. `skill-check` enforces the actions listed in `skills/actions.json`; the rows about single documents are kept by review.
 
 | Action | Owner |
 |---|---|

@@ -30,7 +30,7 @@ Below, `pdz <command>` means running the harness script. Its folder is `$PDZ_HOM
 - `plans/vX.Y.Z/research.md` when the plan needed research: each finding with its source.
 - `docs/decisions/NNNN-title.md` for each hard-to-undo choice, from [the decision template](assets/decision.md).
 - When the repo tracks work (`"tracking": true`), a plan that pdz-ticketing can turn into issues.
-- A row in `docs/decisions/log.md` for each choice made for the owner: date, work, question, decision, reason, decided by (owner, decider or lead), how to undo.
+- A row in `docs/decisions/log.md` for each choice made for the owner: date, work, question, decision, reason, decided by (owner or decider), how to undo.
 - A reading page of the plan (see "Reading page" below).
 
 ## Stages
@@ -47,14 +47,14 @@ Below, `pdz <command>` means running the harness script. Its folder is `$PDZ_HOM
 ### 2. Research what is open
 
 - List what you do not know yet that the plan depends on: library behaviour, limits, prices, an API's real answers.
-- Find out from current docs, the source, or a small experiment. A question that needs several sources goes to pdz-researching, and its report becomes `research.md`.
+- Find out from current docs, the source, or a small experiment. A question that needs several sources goes to pdz-researching, and its report becomes `research.md`; while that skill is not installed, research it here.
 - Write each finding in `research.md` with its link or command, and mark what is proven and what is assumed.
 
 ### 3. Decisions
 
 - A choice needs a decision record when it is hard to undo, or when people would argue about it later: storage, framework, a public format, a security model, a dependency.
 - Use [the decision template](assets/decision.md): context, options with their trade-offs, the decision, consequences.
-- A new decision starts as `proposed`. It becomes `accepted` when the owner, or the `decider` named in `~/.pdz/settings.json`, agrees. pdz-architecture drafts records; accepting them stays here.
+- A new decision starts as `proposed`. It becomes `accepted` when the owner, or the `decider` named in `~/.pdz/settings.json`, agrees. pdz-architecture, when installed, drafts records; accepting them stays here.
 - Never rewrite an accepted decision. Write a new one, and set the old one to `replaced by NNNN`.
 
 ### 4. Tasks
@@ -78,7 +78,7 @@ Check all of it at once, not file by file:
 - every decision the plan relies on exists;
 - the numbers, names and versions agree in every file.
 
-For a large plan, ask a fresh agent, or the second model the owner uses for judgement calls, to look for gaps. Apply what it finds or write down why not.
+For a large plan, ask a fresh agent, or the `decider` when one is set, to look for gaps. Apply what it finds or write down why not.
 
 ### 7. Keep it true
 

@@ -1,6 +1,6 @@
 # Decision log
 
-Choices made for the owner while they were away, oldest first. Add rows at the end; never rewrite one. A choice that is hard to undo also gets a numbered decision record here.
+Choices that shaped the work, oldest first: the owner's own and those made for them. Add rows at the end; never rewrite one. A choice that is hard to undo also gets a numbered decision record here.
 
 | Date | Release, issue or PR | Question | Decision | Reason | Decided by | How to undo |
 |---|---|---|---|---|---|---|

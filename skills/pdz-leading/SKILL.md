@@ -89,19 +89,23 @@ While one thing waits for the owner, go on with what does not depend on it.
 
 ## Decide without the owner
 
-When `~/.pdz/settings.json` names a `decider`, never put a question to the owner. For each choice the owner would otherwise make, including approving a plan or changing a spec:
+When `~/.pdz/settings.json` names a `decider`, never put a question to the owner. For each choice the owner would otherwise make, including approving a plan, changing a spec and accepting a decision record:
 1. Write the question and each option so it stands alone. Hand them to a fresh agent of the kind `decider` names, without your own preference.
-2. Act on its answer. Have pdz-planning add one row to `docs/decisions/log.md`, in the pull request whose work the decision shapes, or in the next plan update when no task carries it.
-3. A choice that is hard to undo also gets a decision record, which the decider accepts.
+2. Act on its answer. Have pdz-planning add one row to `docs/decisions/log.md` in the next plan update, not in a task's branch: two branches adding rows would conflict.
+3. A choice that is hard to undo also gets a decision record. The decider may accept the record; doing the irreversible thing still waits for the owner.
+
+When no fresh agent of that kind can answer, do not decide it yourself: list it under "waits for the owner".
 
 A decider never stands in for the owner before these. List the item under "waits for the owner" and go on with other work:
-- tagging or publishing a release, or deploying;
+- tagging or publishing a release, deploying, or a merge that does either by itself;
 - force-pushing or rewriting history;
 - deleting anything the harness did not create;
 - changing branch rules, secrets, token scopes or repo visibility;
 - spending money;
-- sending anything to a person or service in the owner's name;
-- merging a change to login, money, personal data or a security rule.
+- sending anything to a person or an outside service in the owner's name. Pushing, pull requests, issues and review requests in the repo being worked on are not this: pdz-cooking, pdz-ticketing and pdz-shipping own them;
+- merging a change to login, money, personal data or a security rule;
+- taking or relabelling a `human-only` task;
+- anything else that cannot be undone, or when unsure whether it can.
 
 The report ends with what was decided and where it is logged, not with a question.
 

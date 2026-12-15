@@ -118,7 +118,7 @@ For every reason the gate gives, and every comment:
 
 Stop and report to the owner when:
 - the same finding survives three fixes. The design may be wrong: say so.
-- a fix would change the spec.
+- a fix would change the spec, unless `~/.pdz/settings.json` names a `decider` to settle that (see pdz-leading).
 - a check cannot be read (permissions, a fork waiting for approval). Name the step a person must take.
 
 ### 10. Hand over

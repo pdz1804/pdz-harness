@@ -53,8 +53,8 @@ Below, `pdz <command>` means running the harness script. Its folder is `$PDZ_HOM
 ### 4. Settle open points
 
 - Decide open points yourself from the repo's patterns and common practice. Write each one as an **assumption** with its reason, so a reader can challenge it.
-- When the owner has said to let a second model decide judgement calls, ask it and record its answer.
-- Only a choice that is truly the owner's, and costly to undo, stays open in the spec. Name the default you will use meanwhile.
+- When `~/.pdz/settings.json` names a `decider`, ask it instead of the owner, and have pdz-planning add its answer to `docs/decisions/log.md`.
+- Only a choice that is truly the owner's (for a `decider`, one that cannot be undone), stays open in the spec. Name the default you will use meanwhile.
 
 ### 5. Version and status
 
