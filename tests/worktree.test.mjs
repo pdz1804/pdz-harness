@@ -1,11 +1,11 @@
 import "./git-env.mjs";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { after, before } from "node:test";
 import { run } from "../scripts/lib/cli.mjs";
-import { createWorktree, listWorktrees, parseStatus, removeWorktree, unsafeIgnored } from "../scripts/worktree.mjs";
+import { commonDirOf, createWorktree, listWorktrees, parseStatus, removeTree, removeWorktree, unsafeIgnored } from "../scripts/worktree.mjs";
 
 let tmp;
 let work; // the clone the tasks belong to
@@ -269,6 +269,109 @@ test("a safe entry with an inner slash is anchored to the repo root", () => {
   // A leading slash, as in .gitignore, means the root only.
   assert.deepEqual(unsafeIgnored(["backend/dist/", "dist/"], ["/dist/"]), ["backend/dist/"]);
   assert.deepEqual(unsafeIgnored(["backend/dist/", "dist/"], ["./dist/"]), ["backend/dist/"]);
+});
+
+// Dependency installs hold links to folders outside the worktree. Removal must unlink them and
+// never delete through them. Junctions need no privilege on Windows; elsewhere a plain symlink does.
+const linkType = process.platform === "win32" ? "junction" : "dir";
+const DEPS = "node" + "_modules";
+
+function outsideFolder(name) {
+  const dir = join(tmp, name);
+  mkdirSync(join(dir, "deep"), { recursive: true });
+  writeFileSync(join(dir, "sentinel.txt"), "keep me");
+  writeFileSync(join(dir, "deep", "inner.txt"), "keep me too");
+  return dir;
+}
+
+function withDeps(task, outside) {
+  const { path } = make(task);
+  writeFileSync(join(path, ".gitignore"), `${DEPS}/\n`);
+  git(path, "add", ".gitignore");
+  git(path, "commit", "-q", "-m", "ignore deps");
+  mkdirSync(join(path, DEPS, "pkg"), { recursive: true });
+  writeFileSync(join(path, DEPS, "pkg", "index.js"), "x");
+  symlinkSync(outside, join(path, DEPS, "store-link"), linkType);
+  return path;
+}
+
+const kept = (outside) => existsSync(join(outside, "sentinel.txt")) && existsSync(join(outside, "deep", "inner.txt"));
+
+// What a remove that died halfway leaves: the folder, but no record of it in git.
+function makeGitForget(task, path) {
+  git(work, "worktree", "unlock", path);
+  rmSync(join(commonDirOf(work), "worktrees", task), { recursive: true, force: true });
+  assert.doesNotMatch(git(work, "worktree", "list", "--porcelain"), new RegExp(`/${task}\\b`));
+  assert.ok(existsSync(path));
+}
+
+test("remove unlinks a link in the dependency folder and leaves its target alone", () => {
+  const outside = outsideFolder("outside-a");
+  const path = withDeps("linked", outside);
+  const res = remove("linked", { safeIgnored: [`${DEPS}/`] });
+  assert.equal(res.status, "ok", JSON.stringify(res));
+  assert.equal(existsSync(path), false);
+  assert.ok(kept(outside), "files behind the link must survive");
+  assert.equal(registry().some((e) => e.task === "linked"), false);
+});
+
+test("a half-removed folder that git forgot is finished, links included", () => {
+  const outside = outsideFolder("outside-b");
+  const path = withDeps("half", outside);
+  makeGitForget("half", path);
+
+  const res = remove("half", { safeIgnored: [`${DEPS}/`] });
+  assert.equal(res.status, "ok", JSON.stringify(res));
+  assert.equal(existsSync(path), false);
+  assert.ok(kept(outside));
+  assert.equal(git(work, "branch", "--list", "task/half"), "");
+  assert.equal(registry().some((e) => e.task === "half"), false);
+});
+
+test("a half-removed folder is not finished while its pull request is unmerged", () => {
+  const { path } = make("half-unmerged");
+  makeGitForget("half-unmerged", path);
+  const res = remove("half-unmerged", { isMerged: () => false });
+  assert.equal(res.status, "blocked");
+  assert.match(res.reasons.join("\n"), /no merged pull request/);
+  assert.ok(existsSync(path));
+  assert.equal(remove("half-unmerged").status, "ok");
+});
+
+test("a half-removed folder is refused when the recorded path leaves the worktree folder", () => {
+  const outside = outsideFolder("outside-c");
+  const { path } = make("half-escape");
+  makeGitForget("half-escape", path);
+  const file = join(process.env.PDZ_HOME, "worktrees.json");
+  const original = readFileSync(file, "utf8");
+  writeFileSync(file, JSON.stringify(JSON.parse(original).map((e) => (e.task === "half-escape" ? { ...e, path: outside } : e))));
+  const res = remove("half-escape");
+  assert.equal(res.status, "blocked");
+  assert.match(res.reasons.join("\n"), /inside the worktree folder/);
+  assert.ok(kept(outside));
+  writeFileSync(file, original);
+  assert.equal(remove("half-escape").status, "ok");
+});
+
+test("removeTree unlinks links without entering them and refuses a target outside the root", () => {
+  const outside = outsideFolder("outside-d");
+  const inner = join(rootDir, "tree-d");
+  mkdirSync(join(inner, "a"), { recursive: true });
+  writeFileSync(join(inner, "a", "f.txt"), "x");
+  symlinkSync(outside, join(inner, "a", "link"), linkType);
+  symlinkSync(outside, join(inner, "top-link"), linkType);
+  removeTree(inner, rootDir);
+  assert.equal(existsSync(inner), false);
+  assert.ok(kept(outside));
+
+  assert.throws(() => removeTree(outside, rootDir), /outside/);
+  assert.ok(kept(outside));
+  // A link to it, given as the target itself, is only unlinked.
+  const alias = join(rootDir, "alias-d");
+  symlinkSync(outside, alias, linkType);
+  removeTree(alias, rootDir);
+  assert.equal(existsSync(alias), false);
+  assert.ok(kept(outside));
 });
 
 test("glob and negated safe entries cover nothing", () => {

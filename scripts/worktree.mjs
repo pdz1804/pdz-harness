@@ -1,4 +1,16 @@
-import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmdirSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { EXIT, makeGh, print, run, runMain } from "./lib/cli.mjs";
@@ -196,6 +208,100 @@ export function checkRemove(entry, { repoDir, safeIgnored = [], isMerged, root }
   return checks;
 }
 
+const isLink = (p) => {
+  try {
+    return lstatSync(p).isSymbolicLink();
+  } catch {
+    return false;
+  }
+};
+
+// Deletes a folder without ever following a link. A pnpm install holds junctions (Windows) or
+// symlinks to a shared store, and a recursive delete that enters one would erase files outside the
+// worktree. Every folder is re-resolved just before it is emptied, so a link swapped in after the
+// first check is still caught.
+export function removeTree(target, rootDir) {
+  const rootReal = real(rootDir);
+  const unlinkLink = (p) => {
+    try {
+      unlinkSync(p);
+    } catch {
+      rmdirSync(p); // a directory junction on Windows goes like an empty folder
+    }
+  };
+  const drop = (p) => {
+    const st = lstatSync(p);
+    if (st.isSymbolicLink()) return unlinkLink(p);
+    if (!st.isDirectory()) {
+      try {
+        return unlinkSync(p);
+      } catch (e) {
+        if (e.code !== "EPERM" && e.code !== "EACCES") throw e;
+        chmodSync(p, 0o666); // git marks some files read-only
+        return unlinkSync(p);
+      }
+    }
+    const here = real(p);
+    if (!inside(rootReal, here)) throw new Error(`${p} resolves to ${here}, outside ${rootReal}; nothing was deleted through it`);
+    for (const name of readdirSync(p)) drop(join(p, name));
+    rmdirSync(p);
+  };
+  if (!existsSync(target) && !isLink(target)) return;
+  drop(target);
+}
+
+// Absolute paths of ignored folders and files that the safe list covers, as git sees them now.
+function safeIgnoredPaths(dir, safeEntries) {
+  const st = git(dir, ["status", "--porcelain", "-z", "--ignored"]);
+  if (st.code !== 0) return [];
+  const { ignored } = parseStatus(st.out);
+  const unsafe = new Set(unsafeIgnored(ignored, safeEntries));
+  return ignored.filter((p) => !unsafe.has(p)).map((p) => join(dir, p));
+}
+
+function listedByGit(repoDir, path) {
+  const r = git(repoDir, ["worktree", "list", "--porcelain"]);
+  if (r.code !== 0) return true; // unknown: take the normal, stricter path
+  return r.out.split(/\r?\n/).some((l) => l.startsWith("worktree ") && same(l.slice(9).trim(), path));
+}
+
+// Git has dropped the worktree but the folder is still here, as after a remove that died halfway.
+export function checkOrphan(entry, { isMerged, root }) {
+  const checks = [];
+  const add = (name, ok, detail = "") => checks.push({ name, ok, detail });
+  let path = null;
+  try {
+    path = real(entry.path);
+  } catch {
+    add("folder exists", false, `${entry.path} is gone.`);
+  }
+  if (path !== null) {
+    const rootDir = entry.root ?? root;
+    const fine = same(path, entry.path) && rootDir && inside(rootDir, path);
+    add(
+      "path is the recorded one and inside the worktree folder",
+      fine,
+      fine ? "" : `${entry.path} resolves to ${path}, or lies outside ${rootDir ?? "the worktree folder"}`,
+    );
+    // A live link file means git lost track of a folder it still owns; leave that to a person.
+    let gitdir = null;
+    try {
+      gitdir = /^gitdir:\s*(.+)$/m.exec(readFileSync(join(path, ".git"), "utf8"))?.[1].trim() ?? null;
+    } catch {}
+    const alive = gitdir !== null && existsSync(gitdir);
+    add("git's record of it is gone", !alive, `${gitdir} still exists, so git did not forget this worktree. Run "git worktree repair" and try again.`);
+  }
+  let merged = false;
+  let detail = "";
+  try {
+    merged = Boolean(isMerged(entry.branch));
+  } catch (e) {
+    detail = `could not ask GitHub: ${e.message}`;
+  }
+  add("pull request is merged", merged, detail || `no merged pull request found for ${entry.branch}`);
+  return checks;
+}
+
 const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
 function ghMerged(repoDir) {
@@ -222,7 +328,12 @@ export function removeWorktree({
   if (!entry) return blocked(`No worktree named "${task}" was made by this tool for this repo, so nothing was removed.`);
 
   const safe = safeIgnored ?? repoConfig(repoRoot(cwd))?.worktreeSafeIgnored ?? [];
-  const checks = checkRemove(entry, { repoDir, safeIgnored: safe, isMerged: isMerged ?? ghMerged(repoDir), root: defaultRoot(common) });
+  const mergedFn = isMerged ?? ghMerged(repoDir);
+  const rootDir = entry.root ?? defaultRoot(common);
+  const orphan = existsSync(entry.path) && !listedByGit(repoDir, entry.path);
+  const checks = orphan
+    ? checkOrphan(entry, { isMerged: mergedFn, root: defaultRoot(common) })
+    : checkRemove(entry, { repoDir, safeIgnored: safe, isMerged: mergedFn, root: defaultRoot(common) });
   const failed = checks.filter((c) => !c.ok);
   if (failed.length) {
     return {
@@ -236,26 +347,49 @@ export function removeWorktree({
   if (dryRun) {
     return {
       status: "ok",
-      title: `dry run: would remove ${entry.path} and branch ${entry.branch}`,
+      title: `dry run: would ${orphan ? "finish deleting" : "remove"} ${entry.path} and branch ${entry.branch}`,
       lines: marks,
       checks,
     };
   }
 
-  git(repoDir, ["worktree", "unlock", entry.path]);
-  // Windows keeps files locked for a moment after a program exits, so try again before giving up. Never --force.
-  let removed = git(repoDir, ["worktree", "remove", entry.path]);
-  for (let i = 0; removed.code !== 0 && i < retries; i++) {
-    sleep(retryMs);
-    removed = git(repoDir, ["worktree", "remove", entry.path]);
+  let finishByHand = orphan;
+  if (!orphan) {
+    git(repoDir, ["worktree", "unlock", entry.path]);
+    try {
+      // Dependency folders hold links that git's own delete can trip on; take them out first, as links.
+      for (const p of safeIgnoredPaths(entry.path, safe)) removeTree(p, rootDir);
+    } catch (e) {
+      git(repoDir, ["worktree", "lock", "--reason", `pdz task ${task}`, entry.path]);
+      return blocked(`Could not clear the dependency folders in ${entry.path}.`, [e.message]);
+    }
+    // Windows keeps files locked for a moment after a program exits, so try again before giving up. Never --force.
+    let removed = git(repoDir, ["worktree", "remove", entry.path]);
+    for (let i = 0; removed.code !== 0 && i < retries; i++) {
+      sleep(retryMs);
+      removed = git(repoDir, ["worktree", "remove", entry.path]);
+    }
+    if (removed.code !== 0) {
+      // Git may have forgotten the worktree before it died; the folder left behind is finished below.
+      if (existsSync(entry.path) && !listedByGit(repoDir, entry.path)) finishByHand = true;
+      else {
+        git(repoDir, ["worktree", "lock", "--reason", `pdz task ${task}`, entry.path]);
+        return blocked(`Could not remove ${entry.path}. Close any program using it and run remove again.`, [(removed.err || removed.out).trim()]);
+      }
+    }
   }
-  if (removed.code !== 0) {
-    git(repoDir, ["worktree", "lock", "--reason", `pdz task ${task}`, entry.path]);
-    return blocked(`Could not remove ${entry.path}. Close any program using it and run remove again.`, [(removed.err || removed.out).trim()]);
+  if (finishByHand && existsSync(entry.path)) {
+    try {
+      removeTree(entry.path, rootDir);
+    } catch (e) {
+      return blocked(`Could not finish deleting ${entry.path}. Close any program using it and run remove again.`, [e.message]);
+    }
   }
+  git(repoDir, ["worktree", "prune"]);
 
   // -D is safe only because the merge was checked above; a squash merge makes -d refuse.
-  const del = git(repoDir, ["branch", "-D", entry.branch]);
+  const hasBranch = git(repoDir, ["branch", "--list", entry.branch]).out.trim() !== "";
+  const del = hasBranch ? git(repoDir, ["branch", "-D", entry.branch]) : { code: 0, out: "", err: "" };
   writeRegistry(readRegistry().filter((e) => !(e.task === task && same(e.repo, common))));
   if (del.code !== 0) {
     return blocked(`Folder removed, but branch ${entry.branch} was not deleted.`, [(del.err || del.out).trim()]);
