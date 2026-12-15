@@ -84,7 +84,7 @@ The limits:
 | Main | the same, then the smoke test of the build | 10 min |
 | Every night | dependency scan, full browser list | none |
 
-**Measure before you change anything.** Time each suite, and in CI separate the setup from the tests. When something is over its limit, try in this order: cache dependencies, run independent jobs side by side, speed up the slowest tests, shard, move rare checks to the nightly run.
+**Measure before you change anything.** Time each suite, and in CI separate the setup from the tests. Find the slowest tests and remove their waste, such as repeated setup. When CI is still over its limit, go in this order: cache dependencies, run independent jobs side by side, shard the slowest suite, move rare checks to the nightly run.
 
 **Shards** only for a suite measured over 5 minutes, because each shard repeats the setup. Choose the smallest number that brings it back under the limit, say how the results are joined, and measure again.
 
