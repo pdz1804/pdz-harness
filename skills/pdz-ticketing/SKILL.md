@@ -45,7 +45,7 @@ The type and priority labels, and these states, are the whole model. `pdz track 
 | needs-detail | label `status:needs-detail` | whoever cannot start it |
 | human | label `human-only` | the owner |
 | review | an open pull request closes it | GitHub |
-| done | closed | GitHub, on merge |
+| done | closed | GitHub, on merge; the clear-status workflow removes the status label on close, and `track check` still flags one that stayed |
 
 ## Stages
 

@@ -401,6 +401,33 @@ const secretCheck = (c) => {
   return hookScans(c) ? ok("hook") : fail("no secret scan in CI (gitleaks, trufflehog, ggshield or private-check) and none in the hooks");
 };
 
+// Reads only the issues trigger, so "closed" under another trigger does not count.
+function runsOnIssueClosed(text) {
+  const lines = stripComments(text).split(/\r?\n/);
+  const on = lines.findIndex((l) => /^["']?on["']?:/.test(l));
+  if (on < 0) return false;
+  let end = on + 1;
+  while (end < lines.length && !/^\S/.test(lines[end])) end++;
+  const sec = lines.slice(on, end);
+  // Without a "types" filter the trigger fires for every issue event, closing included.
+  const fires = (t) => !/\btypes\b/.test(t) || /\bclosed\b/.test(t);
+  const at = sec.findIndex((l, i) => i > 0 && /^\s*issues["']?\s*:/.test(l));
+  if (at < 0) return /\bissues\b/.test(sec[0]) && fires(sec[0]);
+  const body = [sec[at].replace(/^\s*issues["']?\s*:/, "")];
+  for (let j = at + 1; j < sec.length && (!sec[j].trim() || indentOf(sec[j]) > indentOf(sec[at])); j++) body.push(sec[j]);
+  return fires(body.join("\n"));
+}
+
+// A job on the close trigger that reads status labels and runs "gh issue edit --remove-label"; naming the labels in an echo removes nothing.
+const clearStatusCheck = (c) => {
+  const found = c.workflows.some(
+    (w) =>
+      runsOnIssueClosed(w.text) &&
+      Object.values(parseJobs(w.text)).some((j) => j.runs.some((r) => /\bstatus:/.test(r)) && j.runs.some((r) => /^gh\s+issue\s+edit\b.*--remove-label\b/.test(bareCommand(r)))),
+  );
+  return found ? ok() : fail("no workflow on issues: closed that removes the status: labels (copy skills/pdz-setup/assets/clear-status.yml)");
+};
+
 const depsCheck = (c) => {
   const found = [".github/dependabot.yml", ".github/dependabot.yaml", "renovate.json", "renovate.json5", ".renovaterc", ".renovaterc.json", ".github/renovate.json", ".github/renovate.json5"].find((f) => has(c, f));
   return found ? ok(found) : fail("no .github/dependabot.yml or renovate.json");
@@ -483,6 +510,7 @@ export const ITEMS = [
   I("Flow", "Git hooks path or a hook manager", "required", ALWAYS, hooksCheck),
   I("Flow", "Pull request template", "required", ALWAYS, prTemplateCheck),
   I("Flow", "Issue template", "recommended", ALWAYS, issueTemplateCheck),
+  I("Flow", "A closed issue loses its status label", "when", (c) => (c.config.tracking === true ? true : "work is not tracked in issues"), clearStatusCheck),
   I("Flow", "Protected main branch", "required", ALWAYS, R("GitHub rules; read them in the repo settings")),
   I("Flow", "CHANGELOG or release notes", "when", (c) => (hasRelease(c) ? true : "nothing is released"), changelogCheck),
   I("Run", "Logs, health check, the way to undo a release", "when", (c) => (hasDeploy(c) ? true : "nothing is deployed"), R("the release step must use them")),

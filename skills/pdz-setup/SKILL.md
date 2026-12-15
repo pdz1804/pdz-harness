@@ -102,6 +102,7 @@ Ask the owner whether work in this repo is tracked in GitHub issues. When yes:
 - set `"tracking": true` in `.pdz/config.json`;
 - run `pdz track labels`;
 - add [the task form](assets/issue-task.yml) as `.github/ISSUE_TEMPLATE/task.yml`, and bug and feature forms;
+- add [the status workflow](assets/clear-status.yml) as `.github/workflows/clear-status.yml`, so a closed issue drops its `status:` label;
 - add `Closes #` to the pull request template;
 - offer `pdz track board`.
 

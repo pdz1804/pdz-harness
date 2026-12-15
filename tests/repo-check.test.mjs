@@ -333,3 +333,66 @@ test("a secret scan must be a real scanner, not a name or an echo", () => {
     for (const d of dirs) rmSync(d, { recursive: true, force: true });
   }
 });
+
+const CLEARS = "A closed issue loses its status label";
+const CLEAR_PATH = ".github/workflows/clear-status.yml";
+const CLEAR = `name: clear-status
+on:
+  issues:
+    types: [closed]
+permissions: {}
+jobs:
+  clear:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          while IFS= read -r label; do
+            gh issue edit "$NUMBER" --remove-label "$label"
+          done < <(jq -r '.issue.labels[].name | select(startswith("status:"))' "$GITHUB_EVENT_PATH")
+`;
+
+test("with tracking on, a repo needs a workflow that clears status labels on close", () => {
+  const root = smallRepo();
+  const item = () => find(run(root, "small", { config: { tracking: true } }), CLEARS);
+  try {
+    assert.equal(item().status, "fail", "no such workflow");
+    put(root, { [CLEAR_PATH]: CLEAR });
+    assert.equal(item().status, "pass");
+    put(root, { [CLEAR_PATH]: CLEAR.replace("    types: [closed]\n", "    types:\n      - closed\n") });
+    assert.equal(item().status, "pass", "block list of types");
+    put(root, { [CLEAR_PATH]: CLEAR.replace("  issues:\n    types: [closed]\n", "  issues:\n") });
+    assert.equal(item().status, "pass", "no types filter");
+    put(root, { [CLEAR_PATH]: CLEAR.replace("  issues:\n    types: [closed]\n", "  - issues\n").replace("on:\n", "on: [issues]\n").replace("  - issues\n", "") });
+    assert.equal(item().status, "pass", "inline list");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("a workflow that runs at the wrong time or removes nothing does not count", () => {
+  const wrong = {
+    "only echoes": CLEAR.replace("gh issue edit", "echo gh issue edit"),
+    "removes labels that are not status labels": CLEAR.replace("status:", "triage:"),
+    "names the labels but removes none": CLEAR.replace("gh issue edit", "gh issue view").replace("--remove-label", "--json"),
+    "runs on pull requests": CLEAR.replace("  issues:\n", "  pull_request:\n"),
+    "runs when an issue opens": CLEAR.replace("[closed]", "[opened]"),
+    "closed belongs to another trigger": CLEAR.replace("[closed]", "[opened]\n  pull_request:\n    types: [closed]"),
+  };
+  for (const [why, text] of Object.entries(wrong)) {
+    const root = smallRepo({ [CLEAR_PATH]: text });
+    try {
+      assert.equal(find(run(root, "small", { config: { tracking: true } }), CLEARS).status, "fail", why);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  }
+});
+
+test("with tracking off, no status workflow is asked for", () => {
+  const root = smallRepo();
+  try {
+    for (const config of [null, { tracking: false }]) assert.equal(find(run(root, "small", { config }), CLEARS).status, "na");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
