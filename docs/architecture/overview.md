@@ -1,6 +1,6 @@
 ---
 title: How the harness fits together
-updated: 2026-12-12
+updated: 2026-12-15
 ---
 
 # How the harness fits together
@@ -31,6 +31,7 @@ updated: 2026-12-12
 | Command runner | `scripts/pdz.mjs` | each `scripts/<command>.mjs` |
 | Commands | `scripts/*.mjs` | `scripts/lib/` only |
 | Helpers | `scripts/lib/` | Node built-ins, `git`, `gh` |
+| Agents | `agents/` | one skill each; installed for Claude Code and Codex |
 | Page template | `scripts/page/` | Google Fonts at view time |
 
 Rules between parts:
@@ -39,6 +40,8 @@ Rules between parts:
 - Every command returns 0 (ok), 1 (refused, with reasons), 2 (unfinished) or 64 (wrong usage), and prints JSON with `--json`.
 
 ## The main flow
+
+`pdz-leading` can drive these steps, handing work to subagents. With tracking on, `pdz-ticketing` turns the plan into issues after step 2, and GitHub holds each task's status from then on.
 
 1. `pdz-spec` writes `docs/specs/NNNN-name.md`.
 2. `pdz-planning` writes `plans/vX.Y.Z/plan.md` with tasks and their dependencies.
@@ -54,6 +57,7 @@ Rules between parts:
 |---|---|---|
 | Personal values | `~/.pdz/settings.json` | the owner, once |
 | Installed files | `~/.pdz/installed.json` | `install` |
+| Task status, when tracked | GitHub issues and milestones | `track`, and merged pull requests |
 | Task worktrees | `~/.pdz/worktrees.json` | `worktree` |
 | A repo's rules | `<repo>/.pdz/config.json` | `pdz-setup` |
 | Verdicts | hidden markers in pull request reviews | `post-review` |

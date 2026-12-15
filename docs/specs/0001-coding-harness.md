@@ -50,7 +50,8 @@ One developer, or a small team, who works with Claude Code and Codex in many rep
 | `pdz-understanding` | Explain anything to a reader | a repo, library, paper or idea | a guide whose claims point to their source | keeping repo docs current (`pdz-docs`) |
 | `pdz-researching` | Answer an open question from several sources | a question | a report that marks proven and unproven | explaining one known thing (`pdz-understanding`) |
 | `pdz-architecture` | Design a system, or judge an existing one | goals, or a repo | architecture pages, decision records, ranked risks | judging one change (`pdz-reviewing`) |
-| `pdz-ticketing` | Split a plan into small independent tickets | a plan | issues linked to the spec, with their order | doing the work (`pdz-cooking`) |
+| `pdz-ticketing` | Track a plan as issues and keep the record true | a plan | milestone, issues, their state, an optional board | doing the work (`pdz-cooking`) |
+| `pdz-leading` | Drive a goal from request to release | a goal or a release | tasks handed out, and a status table | a single step another skill owns |
 | `pdz-debugging` | Prove a cause | a failure | the cause, and a test that fails because of it | shipping the fix (`pdz-cooking`) |
 | `pdz-testing` | Design the tests and keep them fast | a repo or a feature | a test map, tests, and the number of shards to use | editing CI files (`pdz-setup`) |
 | `pdz-docs` | Keep repo docs true to the code | a change, or a repo | updated README, AGENTS.md and architecture pages | a guide for learning (`pdz-understanding`) |
@@ -65,7 +66,7 @@ Each action has one owner. Every other skill hands over.
 | Create or change a spec | `pdz-spec` |
 | Create or change a release plan | `pdz-planning` |
 | Accept a decision record | `pdz-architecture`; until it exists, `pdz-planning` |
-| Create issues | `pdz-ticketing` |
+| Create or change issues, labels, milestones and project boards | `pdz-ticketing` |
 | Create and remove worktrees | `pdz-cooking` |
 | Commit, push, open a pull request, answer review comments | `pdz-cooking` |
 | Give a verdict on a change | `pdz-reviewing` |

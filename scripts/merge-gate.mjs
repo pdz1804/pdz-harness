@@ -21,7 +21,7 @@ const PROBLEM_LINES = [
 
 const MARKER = /<!--\s*pdz-verdict:\s*(ready|must-fix|cannot-verify)((?:\s+[\w-]+=[\w.-]+)+)\s*-->/gi;
 
-const PR_FIELDS = "number,state,isDraft,headRefOid,baseRefName,baseRefOid,mergeable,author,url";
+const PR_FIELDS = "number,state,isDraft,headRefOid,baseRefName,baseRefOid,mergeable,author,url,labels,closingIssuesReferences";
 
 const THREADS_QUERY =
   "query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){reviewThreads(first:100){pageInfo{hasNextPage} nodes{isResolved isOutdated path line comments(first:1){nodes{author{login} body}}}}}}}";
@@ -67,6 +67,9 @@ export function evaluate({ pr, compare, checks = [], logs = {}, annotations = {}
   // 1. The pull request itself
   if (pr.state !== "OPEN") block(`pull request is ${String(pr.state).toLowerCase()}, not open`);
   if (pr.isDraft) block("pull request is a draft: mark it ready for review");
+  if (config.tracking && !(pr.closingIssuesReferences ?? []).length && !(pr.labels ?? []).some((l) => l.name === "no-issue")) {
+    block('no linked issue: write "Closes #<number>" in the pull request body, or label it no-issue');
+  }
   if (pr.mergeable === "CONFLICTING") block("pull request has merge conflicts: update the branch from main and fix them");
   else if (pr.mergeable === "UNKNOWN") wait("GitHub has not worked out yet whether the branch merges: run again in a moment");
 

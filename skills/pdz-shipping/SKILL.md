@@ -14,8 +14,10 @@ Merges, releases and deploys. Then it proves the merged or shipped thing works, 
 Below, `pdz <command>` means running the harness script. Its folder is `$PDZ_HOME` when set, otherwise `.pdz` in the home folder:
 - bash: `node "${PDZ_HOME:-$HOME/.pdz}/harness/scripts/pdz.mjs" <command>`
 - PowerShell: `node "$(if ($env:PDZ_HOME) { $env:PDZ_HOME } else { "$HOME/.pdz" })/harness/scripts/pdz.mjs" <command>`
+- Installed as a plugin, with no such folder: `node "<two folders above this SKILL.md>/scripts/pdz.mjs" <command>`.
 - Inside the harness repo itself: `node scripts/pdz.mjs <command>`.
 - Git Bash on Windows: leave path conversion on (no `MSYS_NO_PATHCONV`), or Node gets `$HOME` as `/c/...` and cannot find the script.
+- Found nowhere: ask the user to run `npx -y github:pdz1804/pdz-harness install`. Never skip a check because the script is missing.
 
 ## Input
 
@@ -51,6 +53,8 @@ Below, `pdz <command>` means running the harness script. Its folder is `$PDZ_HOM
 
 ### 4. Release (when the plan asks for one)
 
+With tracking on, run `pdz track release vX.Y.Z` first. It refuses while a task is open: finish the task, or move it to a later milestone with the owner's agreement.
+
 1. The version follows Semantic Versioning:
    - **patch:** fixes only;
    - **minor:** new features;
@@ -60,6 +64,8 @@ Below, `pdz <command>` means running the harness script. Its folder is `$PDZ_HOM
    The notes, the version bump and the changelog entry reach main through a pull request from pdz-cooking, before the tag.
 3. Tag the merge commit: `git tag -a vX.Y.Z -m "vX.Y.Z" <sha>`, then `git push origin vX.Y.Z`.
 4. Publish: `gh release create vX.Y.Z --notes-file docs/releases/vX.Y.Z.md --verify-tag`. Add the build files when the project ships them. When a release workflow builds them, wait for it and read its logs.
+
+5. With tracking on, after the release is published and tested: `pdz track release vX.Y.Z --close` closes the release issue and the milestone. Comment the pass/fail table on the release issue first.
 
 ### 5. Deploy (when the project deploys)
 

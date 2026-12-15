@@ -1,0 +1,95 @@
+---
+name: pdz-leading
+description: Use when one agent should drive a whole goal or release from request to shipped - choosing the next step, handing tasks to worker and reviewer subagents, resuming after an interrupted session, or reporting where everything stands. Not for a single step that one other pdz skill already covers, such as only reviewing or only merging.
+license: MIT
+metadata:
+  version: 0.2.0
+---
+
+# pdz-leading
+
+The lead reads the state, decides the next step, hands it to the right skill or subagent, and records the result. It writes no product code, gives no verdict on its own work and merges nothing itself.
+
+Below, `pdz <command>` means running the harness script. Its folder is `$PDZ_HOME` when set, otherwise `.pdz` in the home folder:
+- bash: `node "${PDZ_HOME:-$HOME/.pdz}/harness/scripts/pdz.mjs" <command>`
+- PowerShell: `node "$(if ($env:PDZ_HOME) { $env:PDZ_HOME } else { "$HOME/.pdz" })/harness/scripts/pdz.mjs" <command>`
+- Installed as a plugin, with no such folder: `node "<two folders above this SKILL.md>/scripts/pdz.mjs" <command>`.
+- Inside the harness repo itself: `node scripts/pdz.mjs <command>`.
+- Git Bash on Windows: leave path conversion on (no `MSYS_NO_PATHCONV`), or Node gets `$HOME` as `/c/...` and cannot find the script.
+- Found nowhere: ask the user to run `npx -y github:pdz1804/pdz-harness install`. Never skip a check because the script is missing.
+
+## Input
+
+- A goal ("build X"), a release (`vX.Y.Z`), or "go on" after an interruption.
+
+## Output
+
+- The work moved as far as it can go without the owner, and one status table.
+
+## 1. Find out where you are
+
+Never rely on memory of an earlier session. Read, in this order:
+
+1. `AGENTS.md`, and the newest folder in `plans/`.
+2. With tracking on: `pdz track status`. With tracking off: the Status column of the plan.
+3. `gh pr list`, then `pdz merge-gate --pr <n>` for each open one.
+4. `pdz worktree list`.
+
+A task marked in-progress with a branch or worktree is unfinished work: go on with it, never start a second copy.
+
+## 2. Choose the step
+
+Take the first row that applies.
+
+| You find | Do | With |
+|---|---|---|
+| no spec for the goal | write it | pdz-spec |
+| a spec and no plan | plan it, then **stop for the owner's approval** | pdz-planning |
+| an approved plan and no issues (tracking on) | create them | pdz-ticketing |
+| an open pull request with findings or red checks | fix them | a worker |
+| an open pull request without a verdict | review it | a reviewer |
+| a pull request the merge gate calls ready | merge and test it | pdz-shipping |
+| ready tasks | build them | workers |
+| every task done | release | pdz-shipping |
+
+When the owner has already approved the plan, or said not to wait, do not ask again.
+
+## 3. Hand out work
+
+- At most three workers at once, and only for tasks that share no file. Contracts others depend on go first, alone.
+- Before a worker starts: `pdz track move <n> in-progress`.
+- Each worker gets [the worker brief](assets/worker-brief.md), filled in. Each reviewer gets [the reviewer brief](assets/reviewer-brief.md). A subagent knows nothing you do not write down.
+- The reviewer is always a fresh agent that did not write the code.
+- Where the host has no subagents, do the same briefs yourself, one after the other, and say in the report that the review was not independent.
+
+Where the host has them, use the agents `pdz-worker` and `pdz-reviewer`.
+
+## 4. Take back the result
+
+A worker's report is a claim. Check the branch: the commits exist, the named tests pass, only the listed files changed.
+
+| Status | Do |
+|---|---|
+| DONE | open the pull request with `Closes #<n>`, then review |
+| DONE_WITH_CONCERNS | settle each concern first |
+| BLOCKED | `pdz track move <n> blocked --note "<why>"`, take another task |
+| NEEDS_CONTEXT | add what is missing and send a new brief, once |
+
+After a second failure on the same task, stop and report it. The same brief sent twice fails twice.
+
+## 5. Loop, and when to stop
+
+Go back to step 1 after each result. Stop and ask the owner when:
+- the plan needs approval, or a change would alter the spec;
+- only `human-only`, blocked or needs-detail tasks remain;
+- a release, a deploy or anything that cannot be undone is next and was not already approved;
+- a task changes login, money, personal data or a security rule, before it is merged.
+
+While one thing waits for the owner, go on with what does not depend on it.
+
+## Report
+
+| Task | Issue | Pull request | State | Note |
+|---|---|---|---|---|
+
+Then: what was released, what waits for the owner and why, and the next step.

@@ -21,6 +21,7 @@ Node 22 or later. No packages: scripts use Node's built-in modules only (decisio
 | Skills | `skills/<name>/SKILL.md`, details in `references/`, files to copy in `assets/` |
 | Which skill owns which action | `skills/actions.json` and each skill's `metadata.owns` |
 | Shared scripts | `scripts/<command>.mjs`, helpers in `scripts/lib/` |
+| Agent definitions | `agents/`, thin: each points at a skill |
 | Tests | `tests/<command>.test.mjs` |
 | Why we chose something | `docs/decisions/` |
 | What we build | `docs/specs/` |

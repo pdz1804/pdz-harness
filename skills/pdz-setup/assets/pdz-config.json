@@ -6,6 +6,7 @@
   "knownLogLines": [],
   "humanApproval": false,
   "reviewBot": false,
+  "tracking": false,
   "worktreeSafeIgnored": ["node_modules/", "dist/", "build/", ".venv/", "__pycache__/", "coverage/"],
   "testMap": "docs/architecture/tests.md"
 }

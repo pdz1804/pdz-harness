@@ -1,10 +1,11 @@
 {
   "name": "pdz-harness",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
-  "description": "Skills and scripts that take coding work from spec to tested release, for Claude Code and Codex",
+  "description": "Skills, agents and scripts that take coding work from spec to tracked release, for any coding agent",
   "license": "MIT",
   "type": "module",
+  "bin": { "pdz-harness": "scripts/pdz.mjs" },
   "engines": { "node": ">=22" },
   "scripts": {
     "setup": "git config core.hooksPath .githooks",

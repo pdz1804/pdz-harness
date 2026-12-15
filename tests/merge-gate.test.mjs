@@ -334,7 +334,7 @@ function fakeGh(overrides = {}) {
   const calls = [];
   const pr = good().pr;
   const table = {
-    "pr view 7 --json number,state,isDraft,headRefOid,baseRefName,baseRefOid,mergeable,author,url": JSON.stringify(pr),
+    "pr view 7 --json number,state,isDraft,headRefOid,baseRefName,baseRefOid,mergeable,author,url,labels,closingIssuesReferences": JSON.stringify(pr),
     "repo view --json nameWithOwner -q .nameWithOwner": "owner/repo\n",
     [`api repos/owner/repo/compare/main...${SHA}`]: JSON.stringify({ behind_by: 0, ahead_by: 2 }),
     [`api repos/owner/repo/commits/${SHA}`]: JSON.stringify({ commit: { committer: { date: ago(60) } } }),
@@ -382,7 +382,7 @@ test("fetch layer: an unreadable log becomes a block with a next step", () => {
 
 test("fetch layer: --repo is passed on to gh pr view", () => {
   const { gh, calls } = fakeGh({
-    "pr view 7 --json number,state,isDraft,headRefOid,baseRefName,baseRefOid,mergeable,author,url --repo owner/repo": JSON.stringify(good().pr),
+    "pr view 7 --json number,state,isDraft,headRefOid,baseRefName,baseRefOid,mergeable,author,url,labels,closingIssuesReferences --repo owner/repo": JSON.stringify(good().pr),
   });
   check({ gh, number: 7, repo: "owner/repo", config: good().config, settings: {}, now: NOW });
   assert.ok(calls.some((c) => c.endsWith("--repo owner/repo")));
@@ -468,4 +468,12 @@ test("main: unfinished exits 2, and --wait polls until it settles", async () => 
     const r3 = await capture(() => main(["--pr", "7", "--wait", "1"], { gh: stuck.gh, now: () => clock, sleep: async (t) => { clock += t; } }));
     assert.equal(r3.code, 2);
   });
+});
+
+test("with tracking on, a pull request needs a linked issue or the no-issue label", () => {
+  const pr = good().pr;
+  has(evaluate(good(withConfig({ tracking: true }))), "no linked issue");
+  assert.equal(evaluate(good({ ...withConfig({ tracking: true }), pr: { ...pr, closingIssuesReferences: [{ number: 3 }] } })).status, "ready");
+  assert.equal(evaluate(good({ ...withConfig({ tracking: true }), pr: { ...pr, labels: [{ name: "no-issue" }] } })).status, "ready");
+  assert.equal(evaluate(good()).status, "ready");
 });

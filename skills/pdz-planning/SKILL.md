@@ -3,7 +3,7 @@ name: pdz-planning
 description: Use when a spec or a clear request needs a build plan - which release it goes in, the tasks and their order, the tests, the risks - or when hard-to-undo choices need a decision record, or when a plan's status must be brought up to date. Writes plans/vX.Y.Z/ and docs/decisions/. Not for deciding what to build (pdz-spec) or writing the code (pdz-cooking).
 license: MIT
 metadata:
-  owns: plan decision issue
+  owns: plan decision
   version: 0.1.0
 ---
 
@@ -14,8 +14,10 @@ Says **how** and **when** something gets built. A plan is short, checkable and k
 Below, `pdz <command>` means running the harness script. Its folder is `$PDZ_HOME` when set, otherwise `.pdz` in the home folder:
 - bash: `node "${PDZ_HOME:-$HOME/.pdz}/harness/scripts/pdz.mjs" <command>`
 - PowerShell: `node "$(if ($env:PDZ_HOME) { $env:PDZ_HOME } else { "$HOME/.pdz" })/harness/scripts/pdz.mjs" <command>`
+- Installed as a plugin, with no such folder: `node "<two folders above this SKILL.md>/scripts/pdz.mjs" <command>`.
 - Inside the harness repo itself: `node scripts/pdz.mjs <command>`.
 - Git Bash on Windows: leave path conversion on (no `MSYS_NO_PATHCONV`), or Node gets `$HOME` as `/c/...` and cannot find the script.
+- Found nowhere: ask the user to run `npx -y github:pdz1804/pdz-harness install`. Never skip a check because the script is missing.
 
 ## Input
 
@@ -27,7 +29,7 @@ Below, `pdz <command>` means running the harness script. Its folder is `$PDZ_HOM
 - `plans/vX.Y.Z/plan.md`, from [the plan template](assets/plan.md). Its front matter: `title`, `status`, `release`, `created`, `updated`, `specs`, `decisions`.
 - `plans/vX.Y.Z/research.md` when the plan needed research: each finding with its source.
 - `docs/decisions/NNNN-title.md` for each hard-to-undo choice, from [the decision template](assets/decision.md).
-- Optional GitHub issues, one per task, when the repo tracks work in issues.
+- When the repo tracks work (`"tracking": true`), a plan that pdz-ticketing can turn into issues.
 - A reading page of the plan (see "Reading page" below).
 
 ## Stages
@@ -89,9 +91,9 @@ When work moves, update the task rows **and** the plan's `status` and `updated`,
 | done | released and checked |
 | dropped | will not be built; say why |
 
-## Issues (optional)
+## Issues
 
-When the repo tracks work on GitHub, create one issue per task. Use `gh issue create` with the task's "done when" as the body, and link the spec and the plan. Group the issues under one parent issue for the release. Put the issue number in the task row.
+When the repo tracks work, hand the ready plan to pdz-ticketing. It creates the milestone and the issues and writes their numbers into the last column, which is then headed `Issue`. From then on the status lives on GitHub: do not add a status column back.
 
 ## Reading page
 

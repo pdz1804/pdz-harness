@@ -3,7 +3,7 @@
   "spec": "Create or change a spec",
   "plan": "Create or change a release plan",
   "decision": "Accept a decision record",
-  "issue": "Create or change issues",
+  "issue": "Create or change issues, labels, milestones and project boards",
   "worktree": "Create and remove task worktrees",
   "commit": "Commit, push, open a pull request and answer review comments",
   "verdict": "Give a verdict on a change",
