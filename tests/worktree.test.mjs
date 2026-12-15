@@ -292,6 +292,7 @@ function withDeps(task, outside) {
   git(path, "commit", "-q", "-m", "ignore deps");
   mkdirSync(join(path, DEPS, "pkg"), { recursive: true });
   writeFileSync(join(path, DEPS, "pkg", "index.js"), "x");
+  writeFileSync(join(path, DEPS, ".package-lock.json"), "{}"); // the marker that makes it an install
   symlinkSync(outside, join(path, DEPS, "store-link"), linkType);
   return path;
 }
@@ -422,6 +423,111 @@ test("a half-removed folder never excuses a file by a safe-ignored name like dis
   rmSync(join(path, "src"), { recursive: true });
 
   assert.equal(remove("orphan-names", { safeIgnored: safe }).status, "ok");
+  assert.equal(existsSync(path), false);
+});
+
+// Makes an orphan whose branch also tracks the given files; returns its path.
+function orphanWith(task, files) {
+  const { path } = make(task);
+  for (const [name, text] of Object.entries(files)) {
+    mkdirSync(join(path, name, ".."), { recursive: true });
+    writeFileSync(join(path, name), text);
+    git(path, "add", "-f", name);
+  }
+  if (Object.keys(files).length) git(path, "commit", "-q", "-m", "track files");
+  makeGitForget(task, path);
+  return path;
+}
+const why = (res) => res.reasons.join("\n");
+
+test("a half-removed folder with submodule content is refused; an empty one is fine", () => {
+  const { path } = make("orphan-sub");
+  git(path, "update-index", "--add", "--cacheinfo", `160000,${git(path, "rev-parse", "HEAD")},sub`);
+  git(path, "commit", "-q", "-m", "add a submodule entry");
+  makeGitForget("orphan-sub", path);
+  mkdirSync(join(path, "sub"));
+  writeFileSync(join(path, "sub", "wip.txt"), "uncommitted submodule work");
+  const res = remove("orphan-sub");
+  assert.equal(res.status, "blocked");
+  assert.match(why(res), /sub is a submodule folder with content; nothing in it was compared/);
+  assert.ok(existsSync(join(path, "sub", "wip.txt")));
+  rmSync(join(path, "sub", "wip.txt"));
+  assert.equal(remove("orphan-sub").status, "ok");
+  assert.equal(existsSync(path), false);
+});
+
+test("only marked dependency folders are exempt", () => {
+  const path = orphanWith("orphan-marks", {});
+  const put = (rel, text = "x") => {
+    mkdirSync(join(path, rel, ".."), { recursive: true });
+    writeFileSync(join(path, rel), text);
+  };
+  put("venv/notes.txt");
+  let res = remove("orphan-marks");
+  assert.match(why(res), /venv\/notes\.txt is not a file/);
+  put("venv/pyvenv.cfg");
+  put(`src/${DEPS}/deep/my-patch.js`);
+  res = remove("orphan-marks");
+  assert.equal(res.status, "blocked");
+  assert.match(why(res), new RegExp(`src/${DEPS}/deep/my-patch\\.js is not a file`));
+  assert.doesNotMatch(why(res), /venv\//);
+  rmSync(join(path, "src"), { recursive: true });
+  put(`${DEPS}/.pnpm/junk.js`);
+  put("pkg/__pycache__/a.pyc");
+  assert.equal(remove("orphan-marks").status, "ok");
+  assert.equal(existsSync(path), false);
+});
+
+test("a __pycache__ folder with anything but compiled files is compared", () => {
+  const path = orphanWith("orphan-pyc", {});
+  mkdirSync(join(path, "__pycache__"));
+  writeFileSync(join(path, "__pycache__", "a.pyc"), "x");
+  writeFileSync(join(path, "__pycache__", "mine.txt"), "x");
+  const res = remove("orphan-pyc");
+  assert.equal(res.status, "blocked");
+  assert.match(why(res), /__pycache__\/mine\.txt is not a file/);
+  rmSync(join(path, "__pycache__", "mine.txt"));
+  assert.equal(remove("orphan-pyc").status, "ok");
+});
+
+test("a tracked file inside a marked dependency folder is still compared", () => {
+  const path = orphanWith("orphan-tracked-dep", { [`${DEPS}/keep/t.js`]: "tracked\n" });
+  writeFileSync(join(path, DEPS, ".package-lock.json"), "{}");
+  writeFileSync(join(path, DEPS, "keep", "t.js"), "edited\n");
+  const res = remove("orphan-tracked-dep");
+  assert.equal(res.status, "blocked");
+  assert.match(why(res), new RegExp(`${DEPS}/keep/t\\.js differs`));
+  writeFileSync(join(path, DEPS, "keep", "t.js"), "tracked\n");
+  writeFileSync(join(path, DEPS, "keep", "junk.js"), "x");
+  assert.equal(remove("orphan-tracked-dep").status, "ok");
+});
+
+test("line endings alone are tolerated, a real edit with them is not, and binary files get no pass", () => {
+  const path = orphanWith("orphan-eol", { "lf.txt": "a\nb\n", "bin.dat": "a\nb\0\n" });
+  writeFileSync(join(path, "lf.txt"), "a\r\nb\r\n");
+  writeFileSync(join(path, "bin.dat"), "a\r\nb\0\r\n");
+  let res = remove("orphan-eol");
+  assert.equal(res.status, "blocked");
+  assert.match(why(res), /bin\.dat differs/);
+  assert.doesNotMatch(why(res), /lf\.txt/);
+  writeFileSync(join(path, "bin.dat"), "a\nb\0\n");
+  writeFileSync(join(path, "lf.txt"), "a\r\nB\r\n");
+  res = remove("orphan-eol");
+  assert.equal(res.status, "blocked");
+  assert.match(why(res), /lf\.txt differs/);
+  writeFileSync(join(path, "lf.txt"), "a\r\nb\r\n");
+  assert.equal(remove("orphan-eol").status, "ok");
+});
+
+test("names with a space or unicode are compared like any other", () => {
+  const path = orphanWith("orphan-names-odd", { "my file.txt": "one\n", "café/naïve.txt": "two\n" });
+  writeFileSync(join(path, "café", "naïve.txt"), "changed\n");
+  const res = remove("orphan-names-odd");
+  assert.equal(res.status, "blocked");
+  assert.match(why(res), /naïve\.txt differs/);
+  assert.doesNotMatch(why(res), /my file/);
+  writeFileSync(join(path, "café", "naïve.txt"), "two\n");
+  assert.equal(remove("orphan-names-odd").status, "ok");
   assert.equal(existsSync(path), false);
 });
 

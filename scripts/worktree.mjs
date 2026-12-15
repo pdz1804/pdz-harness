@@ -289,9 +289,33 @@ function listedByGit(repoDir, path) {
 }
 
 // With git's record of the folder gone, nothing proves a path is ignored, so a config name such as
-// dist/ cannot excuse a file. Only these dependency folders are skipped, wherever they sit, and a
-// tracked file inside one is still compared.
+// dist/ cannot excuse a file. Only these dependency folders, and only when marked (see below), are
+// skipped, wherever they sit, and a tracked file inside one is still compared.
 const DEP_FOLDERS = new Set(["node_modules", ".venv", "venv", "__pycache__"]);
+// A dependency folder is exempt only when it carries its tool's own marker; a folder that merely
+// has the name (src/node_modules/deep/my-patch.js, venv/notes.txt) is compared like any other.
+const MARKERS = {
+  node_modules: [".package-lock.json", ".pnpm", ".bin", ".yarn-integrity"],
+  ".venv": ["pyvenv.cfg"],
+  venv: ["pyvenv.cfg"],
+};
+function hasMarker(abs, name) {
+  try {
+    if (name === "__pycache__") {
+      return readdirSync(abs).every((f) => f.endsWith(".pyc") && lstatSync(join(abs, f)).isFile());
+    }
+    return MARKERS[name].some((m) => {
+      try {
+        lstatSync(join(abs, m));
+        return true;
+      } catch {
+        return false;
+      }
+    });
+  } catch {
+    return false;
+  }
+}
 const MAX_DIFFERING = 2000;
 const nfc = (s) => s.normalize("NFC");
 const blobSha1 = (buf) => createHash("sha1").update(`blob ${buf.length}\0`).update(buf).digest("hex");
@@ -308,10 +332,11 @@ function contentProblems(path, entry, repoDir) {
   }
   const problems = [];
   const toHash = [];
+  const exempt = []; // NFC folder prefixes, each ending in a slash
   const check = (abs, rel, st) => {
     const t = tracked.get(nfc(rel));
     if (!t) return problems.push(`${rel} is not a file of ${entry.branch}`);
-    if (t.mode === "160000") return; // a submodule, not a file blob
+    if (t.mode === "160000") return problems.push(`${rel} is a submodule folder with content; nothing in it was compared`);
     if (/[\r\n]/.test(rel)) return problems.push(`${rel} has a line break in its name`);
     if (st.isSymbolicLink()) {
       const blob = t.mode === "120000" ? git(repoDir, ["cat-file", "blob", t.sha]) : null;
@@ -325,17 +350,24 @@ function contentProblems(path, entry, repoDir) {
       if (r === ".git") continue; // the link file is checked on its own
       const st = lstatSync(join(abs, name));
       const folder = st.isDirectory() && !st.isSymbolicLink();
-      if (DEP_FOLDERS.has(name) && (folder || st.isSymbolicLink())) continue;
+      if (DEP_FOLDERS.has(name) && st.isSymbolicLink()) continue; // a link holds nothing; it is only unlinked
+      if (DEP_FOLDERS.has(name) && folder && hasMarker(join(abs, name), name)) {
+        exempt.push(`${nfc(r)}/`);
+        continue;
+      }
       if (folder) {
-        if (tracked.get(nfc(r))?.mode !== "160000") walk(join(abs, name), r);
+        if (tracked.get(nfc(r))?.mode === "160000") {
+          // Git never saw inside a submodule folder, so only an empty one is safe to drop.
+          if (readdirSync(join(abs, name)).length) problems.push(`${r} is a submodule folder with content; nothing in it was compared`);
+        } else walk(join(abs, name), r);
       } else check(join(abs, name), r, st);
     }
   };
   try {
     walk(path, "");
-    // Tracked files inside dependency folders were skipped above; they still must be unchanged.
+    // Tracked files inside exempt dependency folders were skipped above; they still must be unchanged.
     for (const t of tracked.values()) {
-      if (t.mode === "160000" || !t.name.split("/").slice(0, -1).some((s) => DEP_FOLDERS.has(s))) continue;
+      if (t.mode === "160000" || !exempt.some((p) => nfc(t.name).startsWith(p))) continue;
       let st = null;
       try {
         st = lstatSync(join(path, t.name));
@@ -350,7 +382,7 @@ function contentProblems(path, entry, repoDir) {
     if (h.code !== 0) return [...problems, `could not hash the files: ${(h.err || h.out).trim()}`];
     const hashes = h.out.split(/\r?\n/);
     const differing = toHash.filter((f, i) => hashes[i] !== f.sha);
-    if (differing.length > MAX_DIFFERING) return [...problems, `too many files differ (${differing.length})`];
+    if (differing.length > MAX_DIFFERING) return [...problems, `too many files differ (${differing.length}); they may differ only in line endings, which is not enough to check them all`];
     // A checkout may have turned line endings into CRLF. Accept a file that matches once those are
     // put back; git's own filters (attributes, LFS) are not run, so anything else is refused.
     const sha1 = git(repoDir, ["rev-parse", "--show-object-format"]).out.trim() === "sha1";
@@ -358,7 +390,9 @@ function contentProblems(path, entry, repoDir) {
       let ok = false;
       if (sha1) {
         try {
-          ok = blobSha1(Buffer.from(readFileSync(f.abs).toString("latin1").replace(/\r\n/g, "\n"), "latin1")) === f.sha;
+          const raw = readFileSync(f.abs);
+          // Binary files are never converted by a checkout, so a difference is a real one.
+          if (!raw.includes(0)) ok = blobSha1(Buffer.from(raw.toString("latin1").replace(/\r\n/g, "\n"), "latin1")) === f.sha;
         } catch {}
       }
       if (!ok) problems.push(`${f.rel} differs from ${entry.branch}`);
@@ -385,7 +419,9 @@ export function checkOrphan(entry, { isMerged, root, repoDir }) {
       fine,
       fine ? "" : `${entry.path} resolves to ${path}, or lies outside ${rootDir ?? "the worktree folder"}. A short 8.3 name is refused on purpose.`,
     );
-    if (fine) {
+    if (fine && /[\r\n]/.test(path)) {
+      add("path has no line break", false, `${JSON.stringify(path)} contains a line break, which the file comparison cannot handle. Delete the folder by hand.`);
+    } else if (fine) {
       // A folder with its own repository, or a link to a git directory that still exists, is not
       // something git forgot; leave it to a person.
       let why = "";

@@ -4,7 +4,7 @@ Every release has its notes in `docs/releases/`. This file lists them, newest fi
 
 ## Unreleased
 
-- Fix: `worktree remove` unlinks junctions and symlinks in dependency folders without following them, and finishes a folder that git already forgot when it holds only the branch's own files. See [the notes](docs/releases/v0.2.1.md).
+- Fix: `worktree remove` unlinks junctions and symlinks in dependency folders without following them, and finishes a folder that git already forgot when it holds only unchanged tracked files (line endings aside) and marked dependency folders. See [the notes](docs/releases/v0.2.1.md).
 
 ## 0.2.0 - 2026-12-15
 
