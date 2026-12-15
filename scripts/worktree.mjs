@@ -5,13 +5,15 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  readlinkSync,
   realpathSync,
   renameSync,
   rmdirSync,
   unlinkSync,
   writeFileSync,
 } from "node:fs";
-import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { createHash } from "node:crypto";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { parseArgs } from "node:util";
 import { EXIT, makeGh, print, run, runMain } from "./lib/cli.mjs";
 import { pdzHome, repoConfig, repoRoot, userSettings } from "./lib/settings.mjs";
@@ -24,7 +26,7 @@ const norm = (p) => (process.platform === "win32" ? resolve(p).toLowerCase() : r
 const same = (a, b) => norm(a) === norm(b);
 const inside = (dir, p) => {
   const rel = relative(norm(dir), norm(p));
-  return rel !== "" && !rel.startsWith("..") && !isAbsolute(rel);
+  return rel !== "" && rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
 };
 
 const git = (cwd, args) => run("git", args, { cwd });
@@ -286,61 +288,87 @@ function listedByGit(repoDir, path) {
   return r.out.split(/\r?\n/).some((l) => l.startsWith("worktree ") && same(l.slice(9).trim(), path));
 }
 
-// Git has dropped the worktree but the folder is still here, as after a remove that died halfway.
-// Files on disk that are not covered by the safe list. Links are listed, never followed.
-function leftovers(dir, safeEntries) {
-  const files = [];
+// With git's record of the folder gone, nothing proves a path is ignored, so a config name such as
+// dist/ cannot excuse a file. Only these dependency folders are skipped, wherever they sit, and a
+// tracked file inside one is still compared.
+const DEP_FOLDERS = new Set(["node_modules", ".venv", "venv", "__pycache__"]);
+const MAX_DIFFERING = 2000;
+const nfc = (s) => s.normalize("NFC");
+const blobSha1 = (buf) => createHash("sha1").update(`blob ${buf.length}\0`).update(buf).digest("hex");
+
+// Proves a folder holds only the branch's own committed files (plus dependency folders), so that
+// deleting it loses nothing git could not restore. Returns the reasons it does not.
+function contentProblems(path, entry, repoDir) {
+  const tree = git(repoDir, ["ls-tree", "-r", "-z", "--full-tree", `refs/heads/${entry.branch}`]);
+  if (tree.code !== 0) return [`branch ${entry.branch} is gone locally, so the folder cannot be compared with it`];
+  const tracked = new Map(); // NFC path -> { mode, sha, name }; macOS may store names decomposed
+  for (const rec of tree.out.split("\0").filter(Boolean)) {
+    const m = /^(\d+) (\w+) ([0-9a-f]+)\t([\s\S]*)$/.exec(rec);
+    if (m) tracked.set(nfc(m[4]), { mode: m[1], sha: m[3], name: m[4] });
+  }
+  const problems = [];
+  const toHash = [];
+  const check = (abs, rel, st) => {
+    const t = tracked.get(nfc(rel));
+    if (!t) return problems.push(`${rel} is not a file of ${entry.branch}`);
+    if (t.mode === "160000") return; // a submodule, not a file blob
+    if (/[\r\n]/.test(rel)) return problems.push(`${rel} has a line break in its name`);
+    if (st.isSymbolicLink()) {
+      const blob = t.mode === "120000" ? git(repoDir, ["cat-file", "blob", t.sha]) : null;
+      if (!blob || blob.code !== 0 || blob.out !== readlinkSync(abs)) problems.push(`${rel} differs from ${entry.branch}`);
+    } else if (st.isFile()) toHash.push({ abs, rel, sha: t.sha });
+    else problems.push(`${rel} is not a file of ${entry.branch}`);
+  };
   const walk = (abs, rel) => {
     for (const name of readdirSync(abs)) {
       const r = rel ? `${rel}/${name}` : name;
       if (r === ".git") continue; // the link file is checked on its own
       const st = lstatSync(join(abs, name));
-      const isDir = st.isDirectory() && !st.isSymbolicLink();
-      if (unsafeIgnored([isDir ? `${r}/` : r], safeEntries).length === 0) continue;
-      if (isDir) walk(join(abs, name), r);
-      else files.push({ rel: r, plain: st.isFile() && !/[\r\n]/.test(r) });
+      const folder = st.isDirectory() && !st.isSymbolicLink();
+      if (DEP_FOLDERS.has(name) && (folder || st.isSymbolicLink())) continue;
+      if (folder) {
+        if (tracked.get(nfc(r))?.mode !== "160000") walk(join(abs, name), r);
+      } else check(join(abs, name), r, st);
     }
   };
-  walk(dir, "");
-  return files;
-}
-
-// Proves a folder holds only the branch's own committed files (plus safe-ignored junk), so that
-// deleting it loses nothing git could not restore. Returns the reasons it does not.
-function contentProblems(path, entry, repoDir, safeEntries) {
-  const tree = git(repoDir, ["ls-tree", "-r", "-z", "--full-tree", `refs/heads/${entry.branch}`]);
-  if (tree.code !== 0) return [`branch ${entry.branch} is gone locally, so the folder cannot be compared with it`];
-  const blobs = new Map();
-  for (const rec of tree.out.split("\0").filter(Boolean)) {
-    const m = /^(\d+) (\w+) ([0-9a-f]+)\t([\s\S]*)$/.exec(rec);
-    if (m) blobs.set(m[4], m[3]);
-  }
-  let files;
   try {
-    files = leftovers(path, safeEntries);
+    walk(path, "");
+    // Tracked files inside dependency folders were skipped above; they still must be unchanged.
+    for (const t of tracked.values()) {
+      if (t.mode === "160000" || !t.name.split("/").slice(0, -1).some((s) => DEP_FOLDERS.has(s))) continue;
+      let st = null;
+      try {
+        st = lstatSync(join(path, t.name));
+      } catch {}
+      if (st) check(join(path, t.name), t.name, st);
+    }
   } catch (e) {
     return [`could not read the folder: ${e.message}`];
   }
-  const problems = files.filter((f) => !f.plain || !blobs.has(f.rel)).map((f) => `${f.rel} is not a file of ${entry.branch}`);
-  const known = files.filter((f) => f.plain && blobs.has(f.rel));
-  if (known.length) {
-    const h = run("git", ["hash-object", "--no-filters", "--stdin-paths"], { cwd: repoDir, input: known.map((f) => join(path, f.rel)).join("\n") });
-    const hashes = h.code === 0 ? h.out.split(/\r?\n/) : [];
-    known.forEach((f, i) => {
-      if (hashes[i] === blobs.get(f.rel)) return;
-      // A checkout may have changed line endings; hash the way git would when committing.
+  if (toHash.length) {
+    const h = run("git", ["hash-object", "--no-filters", "--stdin-paths"], { cwd: repoDir, input: toHash.map((f) => f.abs).join("\n") });
+    if (h.code !== 0) return [...problems, `could not hash the files: ${(h.err || h.out).trim()}`];
+    const hashes = h.out.split(/\r?\n/);
+    const differing = toHash.filter((f, i) => hashes[i] !== f.sha);
+    if (differing.length > MAX_DIFFERING) return [...problems, `too many files differ (${differing.length})`];
+    // A checkout may have turned line endings into CRLF. Accept a file that matches once those are
+    // put back; git's own filters (attributes, LFS) are not run, so anything else is refused.
+    const sha1 = git(repoDir, ["rev-parse", "--show-object-format"]).out.trim() === "sha1";
+    for (const f of differing) {
       let ok = false;
-      try {
-        const c = run("git", ["hash-object", `--path=${f.rel}`, "--stdin"], { cwd: repoDir, input: readFileSync(join(path, f.rel)) });
-        ok = c.code === 0 && c.out.trim() === blobs.get(f.rel);
-      } catch {}
+      if (sha1) {
+        try {
+          ok = blobSha1(Buffer.from(readFileSync(f.abs).toString("latin1").replace(/\r\n/g, "\n"), "latin1")) === f.sha;
+        } catch {}
+      }
       if (!ok) problems.push(`${f.rel} differs from ${entry.branch}`);
-    });
+    }
   }
   return problems;
 }
 
-export function checkOrphan(entry, { isMerged, root, repoDir, safeIgnored = [] }) {
+// Git has dropped the worktree but the folder is still here, as after a remove that died halfway.
+export function checkOrphan(entry, { isMerged, root, repoDir }) {
   const checks = [];
   const add = (name, ok, detail = "") => checks.push({ name, ok, detail });
   let path = null;
@@ -375,11 +403,11 @@ export function checkOrphan(entry, { isMerged, root, repoDir, safeIgnored = [] }
         }
       }
       add("git's record of it is gone", why === "", why);
-      const problems = contentProblems(path, entry, repoDir, safeIgnored);
+      const problems = contentProblems(path, entry, repoDir);
       add(
         "the folder holds only the branch's own files",
         problems.length === 0,
-        `${problems.slice(0, 10).join("; ")}${problems.length > 10 ? `; and ${problems.length - 10} more` : ""}`,
+        `${problems.slice(0, 10).join("; ")}${problems.length > 10 ? `; and ${problems.length - 10} more` : ""}. Delete or commit them by hand, then run remove again.`,
       );
     }
   }
@@ -395,10 +423,11 @@ export function checkOrphan(entry, { isMerged, root, repoDir, safeIgnored = [] }
 }
 
 // What a dry run says it would delete: the folder (or, for a tracked worktree, the safe-ignored paths first) and the branch.
-function wouldDelete(entry, orphan, safe) {
+function wouldDelete(entry, orphan, safe, repoDir) {
   const lines = [];
   if (!orphan) for (const p of safeIgnoredPaths(entry.path, safe)) lines.push(`delete  ${p}`);
-  lines.push(`delete  ${entry.path}${orphan ? " (git no longer lists it)" : ""}`, `delete  branch ${entry.branch}`);
+  lines.push(`delete  ${entry.path}${orphan ? " (git no longer lists it)" : ""}`);
+  if (git(repoDir, ["branch", "--list", entry.branch]).out.trim() !== "") lines.push(`delete  branch ${entry.branch}`);
   return lines;
 }
 
@@ -432,7 +461,7 @@ export function removeWorktree({
   const rootDir = entry.root ?? defaultRoot(common);
   const orphan = existsSync(entry.path) && !listedByGit(repoDir, entry.path);
   const checks = orphan
-    ? checkOrphan(entry, { isMerged: mergedFn, root: defaultRoot(common), repoDir, safeIgnored: safe })
+    ? checkOrphan(entry, { isMerged: mergedFn, root: defaultRoot(common), repoDir })
     : checkRemove(entry, { repoDir, safeIgnored: safe, isMerged: mergedFn, root: defaultRoot(common) });
   const failed = checks.filter((c) => !c.ok);
   if (failed.length) {
@@ -448,7 +477,7 @@ export function removeWorktree({
     return {
       status: "ok",
       title: `dry run: would ${orphan ? "finish deleting" : "remove"} ${entry.path} and branch ${entry.branch}`,
-      lines: [...marks, ...wouldDelete(entry, orphan, safe)],
+      lines: [...marks, ...wouldDelete(entry, orphan, safe, repoDir)],
       checks,
     };
   }

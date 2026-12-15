@@ -389,6 +389,72 @@ test("a half-removed folder with an extra or changed file is refused", () => {
   assert.equal(existsSync(path), false);
 });
 
+test("a half-removed folder never excuses a file by a safe-ignored name like dist or build", () => {
+  const { path } = make("orphan-names");
+  mkdirSync(join(path, "dist"));
+  writeFileSync(join(path, "dist", "x.js"), "built\n");
+  git(path, "add", "-f", "dist/x.js");
+  git(path, "commit", "-q", "-m", "track a build file");
+  makeGitForget("orphan-names", path);
+  const safe = ["dist/", "build/"];
+  const reasons = (res) => res.reasons.join("\n");
+
+  writeFileSync(join(path, "dist", "x.js"), "edited\n");
+  let res = remove("orphan-names", { safeIgnored: safe });
+  assert.equal(res.status, "blocked");
+  assert.match(reasons(res), /dist\/x\.js differs/);
+  assert.match(reasons(res), /by hand/);
+  writeFileSync(join(path, "dist", "x.js"), "built\n");
+
+  mkdirSync(join(path, "build"));
+  writeFileSync(join(path, "build", "n.txt"), "new");
+  res = remove("orphan-names", { safeIgnored: safe });
+  assert.equal(res.status, "blocked");
+  assert.match(reasons(res), /build\/n\.txt is not a file/);
+  rmSync(join(path, "build"), { recursive: true });
+
+  mkdirSync(join(path, "src", "dist"), { recursive: true });
+  writeFileSync(join(path, "src", "dist", "n.txt"), "new");
+  res = remove("orphan-names", { safeIgnored: safe });
+  assert.equal(res.status, "blocked");
+  assert.match(reasons(res), /src\/dist\/n\.txt is not a file/);
+  assert.ok(existsSync(join(path, "src", "dist", "n.txt")));
+  rmSync(join(path, "src"), { recursive: true });
+
+  assert.equal(remove("orphan-names", { safeIgnored: safe }).status, "ok");
+  assert.equal(existsSync(path), false);
+});
+
+test("a half-removed folder compares a tracked symlink by its target", (t) => {
+  const { path } = make("orphan-symlink");
+  try {
+    symlinkSync("README.md", join(path, "readme-link"), "file");
+  } catch (e) {
+    t.skip(`this system cannot create symlinks here: ${e.code}`);
+    assert.equal(remove("orphan-symlink").status, "ok");
+    return;
+  }
+  git(path, "add", "readme-link");
+  if (!/^120000/.test(git(path, "ls-files", "-s", "readme-link"))) {
+    t.skip("git is not storing symlinks as links on this system");
+    rmSync(join(path, "readme-link"));
+    git(path, "reset", "-q");
+    assert.equal(remove("orphan-symlink").status, "ok");
+    return;
+  }
+  git(path, "commit", "-q", "-m", "add a link");
+  makeGitForget("orphan-symlink", path);
+  rmSync(join(path, "readme-link"));
+  symlinkSync("elsewhere.md", join(path, "readme-link"), "file");
+  const res = remove("orphan-symlink");
+  assert.equal(res.status, "blocked");
+  assert.match(res.reasons.join("\n"), /readme-link differs/);
+  rmSync(join(path, "readme-link"));
+  symlinkSync("README.md", join(path, "readme-link"), "file");
+  assert.equal(remove("orphan-symlink").status, "ok");
+  assert.equal(existsSync(path), false);
+});
+
 test("a half-removed folder whose relative gitdir still exists is refused", () => {
   const { path } = make("orphan-live");
   const gitdir = join(commonDirOf(work), "worktrees", "orphan-live");
