@@ -57,7 +57,7 @@ Intent and corrections are judged by the instructions in `pdz-improving`, by the
 - Settings, in the pdz settings file: `improve.exemplars` (boolean, default `false`) and `improve.sinceDays` (number, default 90).
 - Drafts live in `improve/drafts/<id>/` under the harness home, with `SKILL.md`, `evals.json` and `meta.json`.
 - A candidate id is `c-` plus the first 12 hex characters of the sha256 of its sorted member session ids. `mine` writes it to `candidates.json`; it is the only id `lint` and `install` accept, and it obeys the name rule.
-- The `--approve` hash is the sha256 over the draft's files sorted by relative path, each hashed as `path\0content\0`. `install` re-hashes the files it copies and refuses on a mismatch.
+- The `--approve` hash is the sha256 over the draft's files sorted by relative path (written with `/`, whatever the system), each hashed as `path\0content\0` with the content bytes unchanged. `install` re-hashes the files it copies and refuses on a mismatch.
 
 ## Not in scope
 
