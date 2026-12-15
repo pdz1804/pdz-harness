@@ -5,5 +5,6 @@ Every release has its notes in `docs/releases/`. This file lists them, newest fi
 ## Unreleased
 
 - v0.2.0 work: tracking on GitHub, a lead skill, three agents and a one-command install. Six more skills (`pdz-architecture`, `pdz-testing`, `pdz-debugging`, `pdz-docs`, `pdz-understanding`, `pdz-researching`) make 14 in all. A `decider` setting can settle open choices, logged in `docs/decisions/log.md`. See [the notes](docs/releases/v0.2.0.md).
+- A workflow clears the `status:` labels when an issue closes, and `repo-check` asks for it where work is tracked in issues.
 - Repo set up to its own standard: hooks, CI with one gate job, decisions, specs and the v0.1.0 plan.
 - Skills, from their first real use: the review bot is asked once per commit and left alone while it works; an existing repo can adopt a minimal config; review drafts and experiments stay out of the worktree under review; how to run the script inside the harness repo and from Git Bash on Windows.

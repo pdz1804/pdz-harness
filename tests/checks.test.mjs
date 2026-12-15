@@ -111,6 +111,12 @@ test("pdz-setup's copy of the repo standard matches the spec", async () => {
   assert.equal(copy.replace(/^<!--.*-->\r?\n/, ""), spec, "run: cp docs/specs/0002-repo-standard.md and re-add the first line");
 });
 
+test("the status workflow in this repo is the copy pdz-setup hands out", () => {
+  const repo = readFileSync(new URL("../.github/workflows/clear-status.yml", import.meta.url), "utf8");
+  const asset = readFileSync(new URL("../skills/pdz-setup/assets/clear-status.yml", import.meta.url), "utf8");
+  assert.equal(asset, repo, "run: cp .github/workflows/clear-status.yml skills/pdz-setup/assets/");
+});
+
 test("every real skill passes skill-check", async () => {
   const { readFileSync } = await import("node:fs");
   const actions = JSON.parse(readFileSync(new URL("../skills/actions.json", import.meta.url), "utf8"));

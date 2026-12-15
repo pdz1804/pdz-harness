@@ -3,7 +3,7 @@
 id: 0002
 title: The repo standard
 status: proposed
-version: 1.1
+version: 1.2
 created: 2026-12-12
 updated: 2026-12-15
 target_release: v0.1.0
@@ -87,6 +87,7 @@ Each fact is written in one place and linked from the others.
 | Safety | `SECURITY.md`, licence, third-party notices | Public repos | files exist |
 | Safety | Short threat list | When there is login, money or personal data | file exists |
 | Flow | Conventional commits, one template for pull requests and issues | Required | commit hook, files |
+| Flow | A closed issue loses its status label | When work is tracked in issues | workflow scan |
 | Flow | Protected main branch: pull request, gate, resolved comments, no force push | Required | GitHub rules |
 | Flow | Versions, changelog, release notes for every release | When something is released | tag matches notes |
 | Run | Logs, health check, the way to undo a release | When something is deployed | the release step uses them |
