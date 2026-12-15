@@ -336,6 +336,13 @@ function contentProblems(path, entry, repoDir) {
     const m = /^(\d+) (\w+) ([0-9a-f]+)\t([\s\S]*)$/.exec(rec);
     if (m) tracked.set(nfc(m[4]), { mode: m[1], sha: m[3], name: m[4] });
   }
+  // Use case-folded ancestors only for the exemption check. A case collision forces a normal
+  // comparison, which may refuse the folder but cannot hide a tracked file on a case-insensitive FS.
+  const trackedPathsFolded = new Set();
+  for (const name of tracked.keys()) {
+    const parts = nfc(name).toLowerCase().split("/");
+    for (let i = 1; i <= parts.length; i++) trackedPathsFolded.add(parts.slice(0, i).join("/"));
+  }
   const problems = [];
   const toHash = [];
   const check = (abs, rel, st) => {
@@ -360,13 +367,11 @@ function contentProblems(path, entry, repoDir) {
       if (r === ".git") continue; // the link file is checked on its own
       const st = lstatSync(join(abs, name));
       const folder = st.isDirectory() && !st.isSymbolicLink();
-      if (DEP_FOLDERS.has(name) && st.isSymbolicLink()) continue; // a link holds nothing; it is only unlinked
+      if (DEP_FOLDERS.has(name) && st.isSymbolicLink() && !tracked.has(nfc(r))) continue; // an untracked link holds nothing; it is only unlinked
       // A folder that git tracks anything in is compared like any other, so a file added beside the
       // tracked ones cannot hide behind the marker.
       if (DEP_FOLDERS.has(name) && folder && hasMarker(join(abs, name), name)) {
-        const prefix = `${nfc(r)}/`;
-        const trackedFolder = tracked.has(nfc(r)) || [...tracked.keys()].some((k) => k.startsWith(prefix));
-        if (!trackedFolder) continue;
+        if (!trackedPathsFolded.has(nfc(r).toLowerCase())) continue;
       }
       if (folder) {
         if (tracked.get(nfc(r))?.mode === "160000") {

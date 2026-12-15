@@ -1,6 +1,6 @@
 import "./git-env.mjs";
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { after, before } from "node:test";
@@ -520,6 +520,53 @@ test("a marked dependency folder that is itself a submodule is never exempt", ()
   assert.ok(existsSync(join(path, "venv", "uncommitted.txt")));
   rmSync(join(path, "venv"), { recursive: true });
   assert.equal(remove("orphan-sub-venv").status, "ok");
+});
+
+test("a dependency folder with tracked files is not exempt when its ancestor casing changes", () => {
+  const path = orphanWith("orphan-case-dep", {
+    "Vendor/node_modules/.package-lock.json": "{}\n",
+    "Vendor/node_modules/plugin.js": "tracked\n",
+  });
+  const original = join(path, "Vendor");
+  const differentlyCased = join(path, "vendor");
+  const intermediate = join(path, "vendor-temp");
+  renameSync(original, intermediate);
+  renameSync(intermediate, differentlyCased);
+  writeFileSync(join(differentlyCased, "node_modules", "plugin.js"), "uncommitted edit\n");
+  let res = remove("orphan-case-dep");
+  assert.equal(res.status, "blocked");
+  assert.ok(existsSync(join(differentlyCased, "node_modules", "plugin.js")));
+  writeFileSync(join(differentlyCased, "node_modules", "plugin.js"), "tracked\n");
+  renameSync(differentlyCased, intermediate);
+  renameSync(intermediate, original);
+  res = remove("orphan-case-dep");
+  assert.equal(res.status, "ok");
+});
+
+test("a tracked dependency-name symlink is compared before it can be unlinked", (t) => {
+  const probe = join(tmp, "symlink-probe");
+  try {
+    symlinkSync("target", probe);
+  } catch {
+    return t.skip("this system cannot create symlinks");
+  }
+  unlinkSync(probe);
+  const { path } = make("orphan-link-venv");
+  const link = join(path, "venv");
+  symlinkSync("old-target", link);
+  git(path, "add", "venv");
+  git(path, "commit", "-q", "-m", "track dependency-name symlink");
+  makeGitForget("orphan-link-venv", path);
+  unlinkSync(link);
+  symlinkSync("new-target", link);
+  let res = remove("orphan-link-venv");
+  assert.equal(res.status, "blocked");
+  assert.match(why(res), /venv differs from task\/orphan-link-venv/);
+  assert.ok(lstatSync(link).isSymbolicLink());
+  unlinkSync(link);
+  symlinkSync("old-target", link);
+  res = remove("orphan-link-venv");
+  assert.equal(res.status, "ok");
 });
 
 test("only marked dependency folders are exempt", () => {
