@@ -134,8 +134,8 @@ export function unsafeIgnored(ignored, safeEntries = []) {
     return parts.some((seg, i) => seg === rule.name && (!rule.folderOnly || i < parts.length - 1 || isFolder));
   };
   return ignored.filter((p) => {
-    const path = p.replace(/\\/g, "/");
-    return !rules.some((rule) => covers(rule, path));
+    // Git uses slash as its path separator, but backslash is an ordinary filename character on Unix.
+    return !rules.some((rule) => covers(rule, p));
   });
 }
 
@@ -363,10 +363,10 @@ function contentProblems(path, entry, repoDir) {
       if (DEP_FOLDERS.has(name) && st.isSymbolicLink()) continue; // a link holds nothing; it is only unlinked
       // A folder that git tracks anything in is compared like any other, so a file added beside the
       // tracked ones cannot hide behind the marker.
-      const prefix = `${nfc(r)}/`;
-      const trackedFolder = tracked.has(nfc(r)) || [...tracked.keys()].some((k) => k.startsWith(prefix));
-      if (DEP_FOLDERS.has(name) && folder && hasMarker(join(abs, name), name) && !trackedFolder) {
-        continue;
+      if (DEP_FOLDERS.has(name) && folder && hasMarker(join(abs, name), name)) {
+        const prefix = `${nfc(r)}/`;
+        const trackedFolder = tracked.has(nfc(r)) || [...tracked.keys()].some((k) => k.startsWith(prefix));
+        if (!trackedFolder) continue;
       }
       if (folder) {
         if (tracked.get(nfc(r))?.mode === "160000") {
@@ -441,7 +441,13 @@ export function checkOrphan(entry, { isMerged, root, repoDir }) {
           const match = /^gitdir: ([^\r\n]+)\r?\n?$/.exec(pointer);
           if (!match) throw new Error();
           const gitdir = match[1];
-          if (existsSync(resolve(path, gitdir))) why = `${gitdir} still exists, so git did not forget this worktree. Run "git worktree repair" and try again`;
+          if (gitdir.includes("\0")) throw new Error();
+          try {
+            lstatSync(resolve(path, gitdir));
+            why = `${gitdir} still exists, so git did not forget this worktree. Run "git worktree repair" and try again`;
+          } catch (e) {
+            if (e.code !== "ENOENT") throw e;
+          }
         } catch {
           why = ".git is not a valid worktree pointer";
         }

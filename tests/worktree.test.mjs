@@ -340,6 +340,21 @@ test("a half-removed folder is not finished while its pull request is unmerged",
   assert.equal(remove("half-unmerged").status, "ok");
 });
 
+test("safe ignored folders do not cover Unix filenames containing backslashes", (t) => {
+  if (process.platform === "win32") return t.skip("backslash is a path separator on Windows");
+  const { path } = make("literal-backslash");
+  writeFileSync(join(path, ".gitignore"), "*personal.txt\n");
+  git(path, "add", ".gitignore");
+  git(path, "commit", "-q", "-m", "ignore personal notes");
+  const personal = join(path, "notes\\node_modules\\personal.txt");
+  writeFileSync(personal, "keep this file\n");
+  const res = remove("literal-backslash", { safeIgnored: ["node_modules/"] });
+  assert.equal(res.status, "blocked");
+  assert.ok(existsSync(personal));
+  rmSync(personal);
+  assert.equal(remove("literal-backslash", { safeIgnored: ["node_modules/"] }).status, "ok");
+});
+
 test("a reused branch is not removed when its current tip differs from the merged pull request", () => {
   const { path, branch } = make("orphan-advanced");
   makeGitForget("orphan-advanced", path);
@@ -392,6 +407,11 @@ test("a malformed .git pointer is refused, while an absent pointer is safe", () 
   rmSync(join(path, ".git"), { force: true });
   writeFileSync(join(path, ".git"), "not a worktree pointer\n");
   let res = remove("orphan-bad-pointer");
+  assert.equal(res.status, "blocked");
+  assert.match(res.reasons.join("\n"), /\.git is not a valid worktree pointer/);
+  assert.ok(existsSync(path));
+  writeFileSync(join(path, ".git"), "gitdir: missing\0admin\n");
+  res = remove("orphan-bad-pointer");
   assert.equal(res.status, "blocked");
   assert.match(res.reasons.join("\n"), /\.git is not a valid worktree pointer/);
   assert.ok(existsSync(path));
