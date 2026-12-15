@@ -34,7 +34,7 @@ Below, `pdz <command>` means running the harness script. Its folder is `$PDZ_HOM
 |---|---|
 | README | correct it |
 | `AGENTS.md` | keep it up to date, under 200 lines. pdz-setup creates it |
-| `CLAUDE.md` | only imports `AGENTS.md`; write the rule in `AGENTS.md` |
+| `CLAUDE.md` | only imports `AGENTS.md`. Before reducing it to `@AGENTS.md`, move every rule it holds into `AGENTS.md`. With no `AGENTS.md`, report it to pdz-setup and change nothing |
 | `docs/architecture/` | only correct text that no longer matches the code. A change of structure, or a new page, goes to pdz-architecture |
 | `docs/architecture/tests.md`, or the file named by `testMap` in `.pdz/config.json` | never: pdz-testing |
 | specs, plans, decisions and the decision log | never: pdz-spec and pdz-planning |
@@ -42,7 +42,7 @@ Below, `pdz <command>` means running the harness script. Its folder is `$PDZ_HOM
 
 A page you may not edit can still be wrong. Put it in the report and name its owner.
 
-Work inside a pdz-cooking task edits that task's worktree. For a direct request, have pdz-cooking make the worktree first, then edit there.
+For a change (a branch or local edits), edit the checkout or worktree that holds it. Only for a whole-repo check, have pdz-cooking make a new worktree from the main branch first.
 
 ## Stages
 
@@ -54,7 +54,7 @@ For a change:
 
 1. Read the whole diff against its base, and any uncommitted edits.
 2. List every name it renamed, removed, added or gave a new default: commands, paths, file and folder names, settings, flags, environment variables, ports, versions.
-3. Search every tracked page for each old name, for example `git grep -n -F "<old name>" -- "*.md"`. Search for short forms too.
+3. Search every tracked page for each old name, for example `git grep -n -F -e "<old name>" -- "*.md"`. Search for short forms too.
 4. Look for what is now incomplete: a list or table of commands, parts or settings that lacks the new one.
 
 For a repo, list each claim in each page that could be checked: commands, paths, names, flags, versions, limits, "X does Y".
@@ -71,9 +71,9 @@ The page is not evidence. Neither is another page or your memory.
 - **A version or limit:** read the manifest, the lock file or the constant.
 - **A behaviour:** read the source, or the test that proves it.
 
-Mark each claim `true`, `false` or `not verified`, with the reason: no access, another operating system, needs a paid service.
+Mark each claim `true`, `false`, `possible bug` or `not verified`. For `not verified`, give the reason: no access, another operating system, needs a paid service.
 
-When the page states what the code should do and the code does otherwise, the code may be the bug. Do not rewrite the page to bless it: report both sides and hand the failure to pdz-cooking.
+When the page states what the code should do and the code does otherwise, the code may be the bug. Mark the claim `possible bug`, not `false`. Do not rewrite the page to bless it: report both sides and hand the failure to pdz-cooking. A reported `possible bug` counts as resolved here.
 
 Done when every claim on the list has a mark and its evidence.
 
@@ -92,7 +92,7 @@ Done when no claim is marked `false`, apart from those on pages you may not edit
 - Fix or remove links that lead nowhere, including links into text you just removed.
 - When unsure whether something is dead, search the code and its callers. Still unsure: keep it and report it.
 
-Done when a search for each removed name finds it only on pages you may not edit.
+Done when you have read every remaining hit for each removed name, and each is still true, deliberate history, or on a page you may not edit.
 
 ### 5. Check the pages
 
