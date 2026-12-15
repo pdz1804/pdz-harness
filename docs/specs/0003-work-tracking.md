@@ -38,8 +38,8 @@ Specs and plans are files, but the state of the work lives in chat sessions. Whe
 | 8 | hand a whole goal to one lead agent | it reads the state, gives tasks to workers and a fresh reviewer, and stops where only I may decide |
 | 9 | install with one command | `npx` on any of the three systems puts the skills and agents in place |
 | 10 | keep using repos that do not use issues | with `tracker: "files"` (or no setting) no skill needs GitHub issues, labels or a board; `sync`, `labels` and `board` refuse with a message that says so |
-| 11 | see where the work stands without issues | `status` reads the plan's Status column; a task is in progress when a worktree named after it exists and in review when a pull request for it is open, both read from git and never committed; `done` is written in the task's own pull request |
-| 12 | switch between the two modes | one setting changes the mode; the old `tracking` key still works until it is removed, and `repo-check` warns about it; moving a plan to `github` with `sync` keeps rows already done as they are |
+| 11 | see where the work stands without issues | `status` reads the plan's Status column and corrects it from git: a task is in progress when a worktree or branch of that task exists, in review when a pull request from its branch is open, and done when a pull request from its branch is merged; none of this is committed. After each wave of merges `track check` reports no row out of step, and `track release` passes only once the plan's marks match the merged pull requests |
+| 12 | switch between the two modes | one setting changes the mode; a wrong value stops the tools instead of picking a mode; the old `tracking` key still works until it is removed, and `repo-check` warns about it; moving a plan to `github` with `sync` keeps rows already done as they are |
 
 ## Not in scope
 
@@ -49,6 +49,9 @@ Specs and plans are files, but the state of the work lives in chat sessions. Whe
 
 ## Constraints
 
+- In `files` mode only `pdz-planning` writes a task's mark in the plan. A task's pull request never edits `plans/<release>/plan.md`; the lead asks `pdz-planning` for one plan-update pull request after each wave.
+- The git facts are read on one machine: another computer's worktree is invisible, and without `gh` a review or a merge cannot be seen, so `status` prints "review unknown" there.
+- The setting is strict: `tracker` is exactly `files` or `github`, `tracking` is a boolean, two keys that disagree are an error, and an error stops `merge-gate`, `track` and `repo-check`.
 - No packages: scripts use Node built-ins and `gh` (decision 0003).
 - Issue text is public in a public repo and never passes a commit hook, so it is checked before it is sent.
 - No tool attribution in issues, labels or comments.
@@ -59,4 +62,4 @@ Specs and plans are files, but the state of the work lives in chat sessions. Whe
 | Version | Date | Change |
 |---|---|---|
 | 1.0 | 2026-12-15 | First version |
-| 1.1 | 2026-12-15 | Two tracker modes: `files` by default and `github` on request (decision 0007); story 10 reworded, stories 11 and 12 added |
+| 1.1 | 2026-12-15 | Two tracker modes: `files` by default and `github` on request (decision 0007); story 10 reworded, stories 11 and 12 added; plan marks written only by `pdz-planning`; strict setting |

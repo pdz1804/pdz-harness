@@ -67,11 +67,11 @@ Each action has one owner. Every other skill hands over. `skill-check` enforces 
 |---|---|
 | Create or change hooks, CI files, templates and branch rules | `pdz-setup` |
 | Create or change a spec | `pdz-spec` |
-| Create or change a release plan | `pdz-planning` |
+| Create or change a release plan, including every task's Status mark when the tracker is `files` (one plan-update pull request per wave, asked for by the lead; task pull requests never edit the plan) | `pdz-planning` |
 | Accept a decision record, or add an entry to the decision log | `pdz-planning`; `pdz-architecture` only drafts `proposed` records |
 | Write the test map and choose the shard count | `pdz-testing`; `pdz-setup` wires each listed command into CI |
 | Change the structure described in `docs/architecture/`, including a migration path and the pattern fit check | `pdz-architecture`; characterization tests go to `pdz-testing`, which owns the test map; `pdz-docs` only corrects text that no longer matches the code; `pdz-setup` asks for the first page |
-| `AGENTS.md` | `pdz-setup` creates it, `pdz-docs` keeps it up to date |
+| `AGENTS.md` | `pdz-setup` creates it, `pdz-docs` keeps it up to date; `pdz-improving` never writes it or any repo file, it hands rule proposals to `pdz-setup` or `pdz-docs` |
 | Research that needs several sources | `pdz-researching`; its report becomes the plan's `research.md` |
 | Create or change issues, labels, milestones and project boards | `pdz-ticketing` |
 | Mine agent history and install a learned skill into the user skills folder (`improve`) | `pdz-improving`; `skills/actions.json` gets the row in the pull request that adds the skill |
@@ -88,4 +88,4 @@ Each action has one owner. Every other skill hands over. `skill-check` enforces 
 | 1.0 | 2026-12-12 | First version |
 | 1.1 | 2026-12-15 | One writer named for each document |
 | 1.2 | 2026-12-15 | Story 6: a page's Markdown source is kept in the repo only when the subject belongs to it |
-| 1.3 | 2026-12-15 | v0.3.0: stories 9 and 10; `pdz-architecture` gains patterns and a Refactor mode; new skill `pdz-improving` and action `improve` |
+| 1.3 | 2026-12-15 | v0.3.0: stories 9 and 10; `pdz-architecture` gains patterns and a Refactor mode; new skill `pdz-improving` and action `improve`; `pdz-planning` alone writes plan marks; `pdz-improving` never writes repo files |

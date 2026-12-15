@@ -2,6 +2,7 @@
 id: 0005
 title: Plans own the design of a task, issues own its status
 status: proposed
+superseded_in_part_by: 0007
 date: 2026-12-15
 ---
 

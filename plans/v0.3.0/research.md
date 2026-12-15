@@ -7,7 +7,7 @@ created: 2026-12-15
 
 Two studies, read on 2026-12-15. Marks: **P** proven (read at the URL, or observed in a folder layout), **A** assumed (general knowledge, secondhand or reasoned, not tested), **U** unknown. Where a mark says "observed", only folder layout and field names were looked at, never message text.
 
-Outcome of both studies: [spec 0004](../../docs/specs/0004-self-improvement.md) and the decision log rows dated 2026-12-15 for v0.3.0. Section A4 and section B6 describe the first proposals; the log records what was chosen instead (patterns extend pdz-architecture instead of a new skill; the self-improvement skill is `pdz-improving`, output under `<harness home>/improve/`).
+Outcome of both studies: [spec 0004](../../docs/specs/0004-self-improvement.md) and the decision log rows dated 2026-12-15 for v0.3.0. Section A4 and section B6 describe the first proposals, and the correction detection in B3 (a word list) is replaced by a count of user turns that follow a flow, with the agent judging intent; the log records what was chosen instead (patterns extend pdz-architecture instead of a new skill; the self-improvement skill is `pdz-improving`, output under `<harness home>/improve/`).
 
 ## A. Design patterns, fit check and structure exploration
 
@@ -21,7 +21,7 @@ Outcome of both studies: [spec 0004](../../docs/specs/0004-self-improvement.md) 
 
 ### A1. Catalogs
 
-**GoF, 22 patterns** ([refactoring.guru catalog](https://refactoring.guru/design-patterns/catalog), names **P**; one-line intents are my paraphrase from general knowledge, **A**)
+**GoF, 22 patterns** ([refactoring.guru catalog](https://refactoring.guru/design-patterns/catalog), names **P**; one-line intents are a paraphrase from general knowledge, **A**)
 
 | Category | Pattern: intent |
 |---|---|
@@ -83,7 +83,9 @@ Outcome of both studies: [spec 0004](../../docs/specs/0004-self-improvement.md) 
 
 Rule for the skill: store only pattern names, our own one-line paraphrases and a link per entry. No pasted text, no copied diagrams, no code samples from these sites.
 
-### A4. Proposed skill: `pdz-patterns` (working name)
+### A4. Proposed skill: `pdz-patterns` (working name) - superseded, there is no such skill
+
+Kept as the first proposal. The decision is: no new skill, no new action; the content lives in `pdz-architecture` (Refactor mode, fit check, references).
 
 **Input:** mode (`new` or `refactor`), goal or spec, the repo path (for refactor), stage-1 forces if pdz-architecture already produced them, constraints (team, deadline, platform).
 
@@ -145,9 +147,9 @@ Retention matters: the 30-day sweep deletes the evidence. The skill should store
 | SkillsBench, as cited by a 2026 paper | LLM-authored skills +0.0 pp vs no skill; human-curated +16.2 pp | Strongest warning: drafting is cheap, curation and retirement carry the value. Secondary citation | P (secondary) https://arxiv.org/html/2605.22148v1 |
 | Voyager | Skill library of working code, retrieved by description embedding | Skills were verified by execution in a game; code agents lack that check | P https://arxiv.org/abs/2305.16291 |
 | ACE | Playbook of incremental delta edits with generate / reflect / curate; warns that full rewrites collapse context and that brevity bias drops detail | Argues for append-and-merge, not rewrite | P https://arxiv.org/abs/2510.04618 |
-| Reflexion | Verbal self-reflection stored for the next episode | I did not retrieve the paper | U |
+| Reflexion | Verbal self-reflection stored for the next episode | the paper was not retrieved | U |
 
-### B3. Cheap, reliable repetition detection (all thresholds A, to be tuned)
+### B3. Cheap, reliable repetition detection (all thresholds A, to be tuned) - the corrections row is superseded: the script only marks a candidate "followed by a user turn" and the agent judges it
 
 | Signal | Method (Node built-ins) | Rule | Guard against false positives |
 |---|---|---|---|
