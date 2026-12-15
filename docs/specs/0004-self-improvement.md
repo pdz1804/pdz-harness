@@ -52,6 +52,13 @@ Self-improvement (`pdz-improving` and `pdz mine`).
 
 Intent and corrections are judged by the instructions in `pdz-improving`, by the agent that reads the report. The script counts and redacts; it holds no list of words that mean "correction".
 
+## Interfaces
+
+- Settings, in the pdz settings file: `improve.exemplars` (boolean, default `false`) and `improve.sinceDays` (number, default 90).
+- Drafts live in `improve/drafts/<id>/` under the harness home, with `SKILL.md`, `evals.json` and `meta.json`.
+- A candidate id is `c-` plus the first 12 hex characters of the sha256 of its sorted member session ids. `mine` writes it to `candidates.json`; it is the only id `lint` and `install` accept, and it obeys the name rule.
+- The `--approve` hash is the sha256 over the draft's files sorted by relative path, each hashed as `path\0content\0`. `install` re-hashes the files it copies and refuses on a mismatch.
+
 ## Not in scope
 
 - A new skill for patterns, an `actions.json` row for it, or patterns from `patterns.dev` and AWS.
