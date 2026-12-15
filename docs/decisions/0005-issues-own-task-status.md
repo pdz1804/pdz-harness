@@ -21,7 +21,7 @@ The plan's task table has a Status column that an agent edits by hand. Tracking 
 
 ## Decision
 
-With tracking on, the plan table holds the issue number in place of the Status column, and the issue holds the status. The plan's front matter keeps the release status. With tracking off, nothing changes.
+With tracking on, the plan table holds the issue number in place of the Status column, and the issue holds the status. The plan's front matter keeps the release status. With tracking off, nothing changes. *(Replaced by decision 0007: the setting is now `tracker`, and `files` is the default.)*
 
 ## Consequences
 

@@ -2,10 +2,10 @@
 id: 0001
 title: One harness of coding skills for any repo
 status: proposed
-version: 1.2
+version: 1.3
 created: 2026-12-12
 updated: 2026-12-15
-target_release: v0.1.0 and v0.2.0
+target_release: v0.1.0, v0.2.0 and v0.3.0
 ---
 
 # One harness of coding skills for any repo
@@ -30,6 +30,8 @@ One developer, or a small team, who works with Claude Code and Codex in many rep
 | 6 | read plans, research and guides comfortably | each one is published as a formatted page, made from a Markdown source file, kept in the repo when the subject belongs to it |
 | 7 | use the same skills in Claude Code and Codex | both tools list them and follow them from one source folder |
 | 8 | never wonder which skill to use | each risky action has exactly one owner, and a test finds skills that overlap |
+| 9 | pick a design pattern, or refactor, from a need and not from fashion | `pdz-architecture` offers a fit check and a Refactor mode (spec 0004, stories 1 to 6) |
+| 10 | turn my repeated flows into reviewed skills | `pdz-improving` mines my own history and installs only what I approved (spec 0004, stories 7 to 14) |
 
 ## Not in scope
 
@@ -49,12 +51,13 @@ One developer, or a small team, who works with Claude Code and Codex in many rep
 | `pdz-shipping` | Merge, release, test what was released, undo it | an approved pull request | a merged change, a release, a pass/fail table | fixing what fails (`pdz-cooking`) |
 | `pdz-understanding` | Explain anything to a reader | a repo, library, paper or idea | a guide whose claims point to their source | keeping repo docs current (`pdz-docs`) |
 | `pdz-researching` | Answer an open question from several sources | a question | a report that marks proven and unproven | explaining one known thing (`pdz-understanding`) |
-| `pdz-architecture` | Design a system, or judge an existing one | goals, or a repo | architecture pages, decision records, ranked risks | judging one change (`pdz-reviewing`) |
+| `pdz-architecture` | Design a system, refactor an existing one in slices, or judge it; choose patterns by need | goals, or a repo | architecture pages, a pattern fit check, a migration path, decision records, ranked risks | judging one change (`pdz-reviewing`) |
 | `pdz-ticketing` | Track a plan as issues and keep the record true | a plan | milestone, issues, their state, an optional board | doing the work (`pdz-cooking`) |
 | `pdz-leading` | Drive a goal from request to release | a goal or a release | tasks handed out, and a status table | a single step another skill owns |
 | `pdz-debugging` | Prove a cause | a failure | the cause, and a test that fails because of it | shipping the fix (`pdz-cooking`) |
 | `pdz-testing` | Design the tests and keep them fast | a repo or a feature | a test map, tests, and the number of shards to use | editing CI files (`pdz-setup`) |
 | `pdz-docs` | Keep repo docs true to the code | a change, or a repo | updated README, AGENTS.md and architecture pages | a guide for learning (`pdz-understanding`) |
+| `pdz-improving` | Find repeated flows in the owner's own agent history and propose skills, rules or edits | Claude and Codex logs on this computer | redacted candidates, drafts with evals, and an owner-approved install into the user skills folder | researching a question (`pdz-researching`), or editing a `pdz-*` skill (a pull request) |
 
 ## Who may do what
 
@@ -67,10 +70,11 @@ Each action has one owner. Every other skill hands over. `skill-check` enforces 
 | Create or change a release plan | `pdz-planning` |
 | Accept a decision record, or add an entry to the decision log | `pdz-planning`; `pdz-architecture` only drafts `proposed` records |
 | Write the test map and choose the shard count | `pdz-testing`; `pdz-setup` wires each listed command into CI |
-| Change the structure described in `docs/architecture/` | `pdz-architecture`; `pdz-docs` only corrects text that no longer matches the code; `pdz-setup` asks for the first page |
+| Change the structure described in `docs/architecture/`, including a migration path and the pattern fit check | `pdz-architecture`; characterization tests go to `pdz-testing`, which owns the test map; `pdz-docs` only corrects text that no longer matches the code; `pdz-setup` asks for the first page |
 | `AGENTS.md` | `pdz-setup` creates it, `pdz-docs` keeps it up to date |
 | Research that needs several sources | `pdz-researching`; its report becomes the plan's `research.md` |
 | Create or change issues, labels, milestones and project boards | `pdz-ticketing` |
+| Mine agent history and install a learned skill into the user skills folder (`improve`) | `pdz-improving`; `skills/actions.json` gets the row in the pull request that adds the skill |
 | Create and remove worktrees | `pdz-cooking` |
 | Commit, push, open a pull request, answer review comments | `pdz-cooking` |
 | Give a verdict on a change | `pdz-reviewing` |
@@ -84,3 +88,4 @@ Each action has one owner. Every other skill hands over. `skill-check` enforces 
 | 1.0 | 2026-12-12 | First version |
 | 1.1 | 2026-12-15 | One writer named for each document |
 | 1.2 | 2026-12-15 | Story 6: a page's Markdown source is kept in the repo only when the subject belongs to it |
+| 1.3 | 2026-12-15 | v0.3.0: stories 9 and 10; `pdz-architecture` gains patterns and a Refactor mode; new skill `pdz-improving` and action `improve` |
