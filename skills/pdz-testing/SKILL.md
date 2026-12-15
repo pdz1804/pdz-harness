@@ -29,7 +29,7 @@ Below, `pdz <command>` means running the harness script. Its folder is `$PDZ_HOM
 - The tests.
 - The number of shards for each suite, with the time it was measured at. "None" is the usual answer.
 
-Changes reach the repo through pdz-cooking: its worktree and pull request. New or changed commands and shard counts go to pdz-setup, which wires them into CI and hooks.
+Before you write a test or the map, ask pdz-cooking for the task's worktree, and write them there. When its task called you, use that one. The changes reach the repo through its pull request. New or changed commands and shard counts go to pdz-setup, which wires them into CI and hooks.
 
 ## Stages
 
@@ -60,6 +60,8 @@ Put each behaviour at the lowest level that can fail for the right reason. Do no
 For every behaviour that accepts input or changes something, also list what it must refuse: bad or missing input, the wrong user, a second try, a limit passed, a dependency that is down. Each gets a test that checks the refusal and that nothing was changed.
 
 ### 3. Write the tests
+
+Work in the worktree pdz-cooking gave you for this task. No worktree yet: ask for it before the first file.
 
 - See each new test fail once, for the reason it names. A test that cannot fail proves nothing. A bug fix starts with a test that fails because of the bug.
 - Check what a user or caller can observe, not private steps.
@@ -92,13 +94,15 @@ The limits:
 
 ### 5. Write the map
 
-1. Fill in [the template](assets/test-map.md). The rows for backend, frontend, integration, contract and end to end are always there.
+1. In the task's worktree from pdz-cooking, fill in [the template](assets/test-map.md). The rows for backend, frontend, integration, contract and end to end are always there.
 2. A row that is "not needed" gives the reason and no command.
-3. Write each command in backticks, as CI will run it, starting with the tool's name. `repo-check` looks for that line in the CI jobs.
+3. Write each command in backticks, as CI will run it, starting with the tool's name. A command that only the release step runs has no backticks.
 4. Run every command on the map on this computer.
-5. Run `pdz repo-check`. A command that no CI job runs fails there: give it to pdz-setup, do not take it off the map.
+5. Run `pdz repo-check`. It checks only commands that start with `npm`, `pnpm`, `yarn`, `npx`, `node`, `python`, `python3`, `pytest`, `uv`, `go`, `cargo`, `make`, `deno`, `bun`, `dotnet`, `mvn`, `gradle`, `bash`, `sh`, `pwsh`, `playwright`, `vitest` or `jest`, and passes over every other one without a word.
+6. Look for each other command, such as `./gradlew test`, in the CI `run:` lines yourself.
+7. A command that no CI job runs, found either way, goes to pdz-setup. Do not take it off the map.
 
-Done when every row has a command that passed here or a reason, and every command has a CI job or is named as work for pdz-setup.
+Done when every row has a command that passed here or a reason, and every command has a CI job, is run by the release step only, or is named as work for pdz-setup.
 
 ## Report
 
