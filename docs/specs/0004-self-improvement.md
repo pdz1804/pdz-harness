@@ -2,9 +2,9 @@
 id: 0004
 title: Design patterns before a build, and skills learned from your own history
 status: proposed
-version: 1.1
+version: 1.2
 created: 2026-12-15
-updated: 2026-12-15
+updated: 2026-12-16
 target_release: v0.3.0
 ---
 
@@ -43,7 +43,7 @@ Self-improvement (`pdz-improving` and `pdz mine`).
 |---|---|---|
 | 7 | see my repeated flows | `pdz mine mine` reads Claude and Codex logs line by line and writes `candidates.json` and `report.md` under the harness home in `improve/`, and nowhere else. The subcommands are `mine`, `lint`, `install` and `purge` |
 | 8 | get only patterns that are real | a candidate needs at least 3 sessions on at least 2 days; prompts under 4 words and patterns seen only in the last 24 hours do not count; sessions that ran `pdz mine` are left out; the skill's instructions, not the script, limit a run to 3 drafts |
-| 9 | keep my transcripts private | the ledger keeps hashes and counts only. Exemplars come only from my own prompts, are redacted, are at most 200 characters, and there are none unless I turn them on. `scanText` and the private words run over every digest and draft. The script refuses an output path inside any git work tree: it resolves real paths (symlinks and junctions), compares case-insensitively on Windows and macOS, and refuses when git cannot be run; a harness home inside a dotfiles work tree is refused too, with a message that says to move it |
+| 9 | keep my transcripts private | the ledger keeps hashes and counts, plus the readable tool names of a repeated tool sequence when each name matches a strict tool-name shape, survives redaction unchanged and passes the private-word scan on every run; the sequence is printed inside the data fence. Exemplars come only from my own prompts, are redacted, are at most 200 characters, and there are none unless I turn them on. `scanText` and the private words run over every digest and draft. The script refuses an output path inside any git work tree: it resolves real paths (symlinks and junctions), compares case-insensitively on Windows and macOS, and refuses when git cannot be run; a harness home inside a dotfiles work tree is refused too, with a message that says to move it |
 | 10 | be safe from text in my history | mined text sits in a fence whose delimiter is random per run, and the marker is escaped inside digests; the drafting step runs without tools that execute; `lint` refuses every URL and shell line in a draft unless I mark it, and my reading of the diff is the real gate, not `lint`. The tests are the three refusals: a URL, a shell line, and an unmarked line copied from a transcript |
 | 11 | review before anything exists | a draft comes with `evals.json` (5 prompts that should trigger it, 5 that should not); I read the diff and record approval by passing `--approve <sha256>` to `install <id>`; `install` hashes the files it copies, so nothing can change between the check and the copy; an id that breaks the skill name rule or contains `../` is refused |
 | 12 | keep installed skills apart from the kit | `install` writes only to my user skills folder, keeps its own ledger, never touches this repo or the installer's manifest, and refuses a `pdz-*` name or a folder that already exists |
@@ -87,3 +87,4 @@ Intent and corrections are judged by the instructions in `pdz-improving`, by the
 |---|---|---|
 | 1.0 | 2026-12-15 | First version |
 | 1.1 | 2026-12-15 | Ledger cap and purge, exemplars off by default, stricter path and fence rules, approval by hash, trigger detection per agent |
+| 1.2 | 2026-12-16 | Story 9: the ledger also keeps validated tool names of a tool sequence, so a candidate stays readable after Claude deletes its logs |

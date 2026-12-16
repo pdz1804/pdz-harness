@@ -11,6 +11,7 @@ This repo is a kit of agent skills (`skills/pdz-*`) and the scripts they call (`
 | Everything CI checks | `npm run check` |
 | List the commands | `node scripts/pdz.mjs --help` |
 | Install the skills on this computer | `node scripts/pdz.mjs install` |
+| Mine your own agent history for repeated flows | `node scripts/pdz.mjs mine mine`, then the `pdz-improving` skill |
 
 Node 22 or later. No packages: scripts use Node's built-in modules only (decision 0003).
 

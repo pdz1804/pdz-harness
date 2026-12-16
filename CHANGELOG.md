@@ -2,6 +2,13 @@
 
 Every release has its notes in `docs/releases/`. This file lists them, newest first. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## 0.3.0 - unreleased
+
+- New: work is tracked in files by default, in the plan and in git; `"tracker": "github"` keeps issue tracking. `track status`, `check`, `move` and `release` work in both modes, and the setting is strict.
+- New: `pdz-architecture` gains a design-pattern fit check and a Refactor mode that moves existing code to a new shape in safe slices.
+- New: `pdz mine` and the `pdz-improving` skill turn repeated flows in your own agent history into skills you approved, making 15 skills. See [the notes](docs/releases/v0.3.0.md).
+- Fix: `tests/checks.test.mjs` works when the repo path has a space.
+
 ## 0.2.1 - 2026-12-15
 
 - Fix: `worktree remove` unlinks junctions and symlinks without following them, and finishes a forgotten worktree only when its current branch tip matches a merged pull request and its contents pass the guard. See [the notes](docs/releases/v0.2.1.md).

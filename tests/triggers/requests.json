@@ -115,7 +115,8 @@
       "review the changes on feature/export",
       "find bugs in what I just changed",
       "act as the review bot for this pull request",
-      "look over this PR and comment on the lines"
+      "look over this PR and comment on the lines",
+      "does this diff use the repository pattern correctly"
     ],
     "avoid": [
       "fix the review comments",
@@ -127,7 +128,8 @@
       "release it",
       "implement the feature",
       "explain this codebase",
-      "update the changelog"
+      "update the changelog",
+      "which design pattern fits our plugin system"
     ]
   },
   "pdz-shipping": {
@@ -219,7 +221,9 @@
       "compare a single service against several for our load and draft the decision",
       "draw up the parts and boundaries for the new sync feature",
       "do a structural health check of this repo",
-      "rank the biggest design risks in this system"
+      "rank the biggest design risks in this system",
+      "which design pattern fits our plugin system, or is none needed",
+      "move this legacy billing module to a new shape without a big rewrite"
     ],
     "avoid": [
       "review PR 7",
@@ -231,7 +235,9 @@
       "write the test map for the new service",
       "the service crashes under load, find out why",
       "write the user stories for sharing",
-      "build the sync feature as planned"
+      "build the sync feature as planned",
+      "check whether this pull request applies the strategy pattern correctly",
+      "find out what current sources say about when the saga pattern is overkill"
     ]
   },
   "pdz-testing": {
@@ -323,7 +329,8 @@
       "gather evidence before we choose between these two libraries",
       "what changed in the latest release that could break us",
       "investigate whether a free tier is enough for our traffic",
-      "answer this open question from primary sources and mark what is unsure"
+      "answer this open question from primary sources and mark what is unsure",
+      "what do primary sources say about when the saga pattern is overkill"
     ],
     "avoid": [
       "explain how this repo works",
@@ -335,7 +342,9 @@
       "plan the release",
       "pin down what the export feature should do",
       "measure why our test suite is slow",
-      "judge whether this pull request is safe to merge"
+      "judge whether this pull request is safe to merge",
+      "find what I keep repeating with my coding agents and turn it into a skill",
+      "which design pattern fits our plugin system"
     ]
   },
   "pdz-debugging": {
@@ -362,6 +371,28 @@
       "review my bug fix before I merge it",
       "explain how the retry logic works",
       "the last release broke checkout, roll it back now"
+    ]
+  },
+  "pdz-improving": {
+    "use": [
+      "find the flows I keep repeating with my coding agents",
+      "mine my agent history for habits worth a skill",
+      "turn what I repeat every session into a skill",
+      "draft a skill from this repeated flow and let me read it before it is installed",
+      "install the learned skill I approved",
+      "which of my learned skills has nobody used lately",
+      "I keep correcting my agent the same way, can that become a rule",
+      "show me the repeated patterns in my Claude and Codex sessions"
+    ],
+    "avoid": [
+      "find out which job queues support exactly-once delivery",
+      "research how other teams write agent skills, with sources",
+      "change the pdz-cooking skill to ask less",
+      "explain how this repo works",
+      "why did this session's build fail",
+      "write the user stories for team sharing",
+      "which design pattern fits our plugin system",
+      "review PR 9"
     ]
   }
 }
