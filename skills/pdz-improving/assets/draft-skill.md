@@ -59,4 +59,4 @@ metadata:
 }
 ```
 
-Invent every example prompt. A prompt copied from the owner's history is refused by `lint` or, worse, hides a private detail.
+Invent every example prompt. `lint` does not compare `evals.json` or `meta.json` with the owner's history, so a copied prompt would pass. The owner reads them in the review step.

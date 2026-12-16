@@ -13,7 +13,7 @@ A draft is one folder: `improve/drafts/<id>/` in the harness home. `<id>` is the
 
 Only `.md` files, `evals.json` and `meta.json` are allowed. No script, image or other file. At most 40 files, 256 KB each, folders at most 3 deep, no symbolic links.
 
-`evals.json` and `meta.json` are never copied on install. They exist so the owner can read how the skill is meant to trigger.
+`evals.json` and `meta.json` are never copied on install. They exist so the owner can read how the skill is meant to trigger. `lint` scans them for secrets, private words, URLs and home paths, but it does not compare them with the owner's history, so invent every prompt; the owner reads them before approving.
 
 ## SKILL.md rules
 
