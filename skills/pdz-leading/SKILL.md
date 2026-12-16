@@ -31,7 +31,7 @@ Below, `pdz <command>` means running the harness script. Its folder is `$PDZ_HOM
 Never rely on memory of an earlier session. Read, in this order:
 
 1. `AGENTS.md`, and the newest folder in `plans/`.
-2. `pdz track status` in both modes (`tracker` in `.pdz/config.json`: `files` by default, `github` on request). In `files` mode it derives each task from git (branch, worktree, pull request) and `pdz track check` lists marks that lag. In `github` mode also read the `Decision:` comments on the release issue and all the release's task issues, open or closed.
+2. `pdz track status --release vX.Y.Z` in both modes (without `--release` it works only while exactly one plan is in progress) (`tracker` in `.pdz/config.json`: `files` by default, `github` on request). In `files` mode it derives each task from git (branch, worktree, pull request) and `pdz track check` lists marks that lag. In `github` mode also read the `Decision:` comments on the release issue and all the release's task issues, open or closed.
 3. `gh pr list`, then `pdz merge-gate --pr <n>` for each open one.
 4. `pdz worktree list`.
 

@@ -46,7 +46,7 @@ Done when you can name the files to change, the tests to add, and how you will k
 ### 2. Plan
 
 - Use the plan's task if it exists.
-- Run `pdz track status` to see where the task stands. In `github` mode (`tracker` in `.pdz/config.json`; `files` is the default) mark its issue before you start: `pdz track move <n> in-progress`. When it refuses, somebody else has the task: stop. In `files` mode there is nothing to mark: your branch and worktree show it as in progress. Skip both when your brief says the lead already took it.
+- Run `pdz track status --release vX.Y.Z` (needed unless exactly one plan is in progress) to see where the task stands. In `github` mode (`tracker` in `.pdz/config.json`; `files` is the default) mark its issue before you start: `pdz track move <n> in-progress`. When it refuses, somebody else has the task: stop. In `files` mode there is nothing to mark: your branch and worktree show it as in progress. Skip both when your brief says the lead already took it.
 - Without a plan, a change that touches behaviour, a dependency, CI, settings or stored data goes through pdz-spec and pdz-planning first.
 - A **small change** (typo, wording, a doc fix, nothing that runs) needs no plan file: the pull request text is the plan.
 

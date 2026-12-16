@@ -98,7 +98,7 @@ Work through the failed items of `repo-check`, in this order. Use the templates 
 
 ### Tracking (ask once)
 
-The default is `"tracker": "files"` in `.pdz/config.json`: the plan holds each task's `todo` or `done`, and git shows the rest. Ask the owner whether to use GitHub issues instead. Never write the old `tracking` key; `repo-check` warns about it. To switch the mode later, change the one `tracker` value (`pdz track sync` keeps rows already done). When `github`:
+The default is `"tracker": "files"` in `.pdz/config.json`: the plan holds each task's `todo` or `done`, and git shows the rest. Ask the owner whether to use GitHub issues instead. Never write the old `tracking` key; `repo-check` warns about it. To switch the mode later, change the one `tracker` value (`pdz track sync` keeps rows already marked done, and warns about a done row whose issue is still open). When `github`:
 - set `"tracker": "github"` in `.pdz/config.json`;
 - run `pdz track labels`;
 - add [the task form](assets/issue-task.yml) as `.github/ISSUE_TEMPLATE/task.yml`, and bug and feature forms;
