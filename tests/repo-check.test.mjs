@@ -396,3 +396,49 @@ test("with tracking off, no status workflow is asked for", () => {
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+
+test("the status workflow is asked for under tracker github, and under the old key alone", () => {
+  const root = smallRepo();
+  try {
+    for (const config of [{ tracker: "github" }, { tracking: true }, { tracker: "github", tracking: true }]) assert.equal(find(run(root, "small", { config }), CLEARS).status, "fail", JSON.stringify(config));
+    for (const config of [{ tracker: "files" }, { tracking: false }, {}]) assert.equal(find(run(root, "small", { config }), CLEARS).status, "na", JSON.stringify(config));
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("the old tracking key is a warning, and the new key alone is clean", () => {
+  const root = smallRepo();
+  try {
+    const old = (config) => find(run(root, "small", { config }), "old tracking key is replaced");
+    assert.equal(old({ tracking: true }).status, "warn");
+    assert.equal(old({ tracking: false }).status, "warn");
+    assert.equal(old({ tracker: "github", tracking: true }).status, "warn", "agreeing keys are allowed but still warned about");
+    assert.equal(old({ tracker: "github" }).status, "na");
+    assert.equal(old(null).status, "na");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("a bad tracker setting stops repo-check", async () => {
+  const root = smallRepo();
+  try {
+    for (const config of [{ tracker: "Github" }, { tracker: true }, { tracking: "true" }, { tracker: "files", tracking: true }]) {
+      assert.throws(() => run(root, "small", { config }), /\.pdz\/config\.json/, JSON.stringify(config));
+    }
+    put(root, { ".pdz/config.json": JSON.stringify({ kind: "small", tracker: "Github" }) });
+    const err = process.stderr.write.bind(process.stderr);
+    let said = "";
+    process.stderr.write = (s) => ((said += s), true);
+    try {
+      assert.equal(await main(["--dir", root, "--json"]), 64);
+    } finally {
+      process.stderr.write = err;
+    }
+    assert.match(said, /must be exactly/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

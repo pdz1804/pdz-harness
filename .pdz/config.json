@@ -6,7 +6,7 @@
   "knownLogLines": [],
   "humanApproval": false,
   "reviewBot": true,
-  "tracking": true,
+  "tracker": "github",
   "worktreeSafeIgnored": ["node_modules/", ".pdz/out/"],
   "testMap": "docs/architecture/tests.md"
 }

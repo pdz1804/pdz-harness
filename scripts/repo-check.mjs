@@ -3,7 +3,7 @@ import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { EXIT, makeGh, print, run, runMain } from "./lib/cli.mjs";
 import { parseFrontMatter } from "./lib/frontmatter.mjs";
-import { repoConfig, repoRoot } from "./lib/settings.mjs";
+import { repoConfig, repoRoot, trackerOf } from "./lib/settings.mjs";
 
 export const KINDS = ["docs", "small", "app"];
 
@@ -214,6 +214,8 @@ function buildContext(dir, { kind, config, runner, isPublic }) {
     dir,
     kind,
     config: config ?? {},
+    // Read once, here, so a bad setting stops the whole check instead of one item.
+    tracker: trackerOf(config),
     pkg: readPackage(dir),
     workflows: workflowsOf(dir),
     code: codeFiles(dir),
@@ -510,7 +512,8 @@ export const ITEMS = [
   I("Flow", "Git hooks path or a hook manager", "required", ALWAYS, hooksCheck),
   I("Flow", "Pull request template", "required", ALWAYS, prTemplateCheck),
   I("Flow", "Issue template", "recommended", ALWAYS, issueTemplateCheck),
-  I("Flow", "A closed issue loses its status label", "when", (c) => (c.config.tracking === true ? true : "work is not tracked in issues"), clearStatusCheck),
+  I("Flow", "A closed issue loses its status label", "when", (c) => (c.tracker === "github" ? true : "work is not tracked in issues"), clearStatusCheck),
+  I("Flow", "The old tracking key is replaced by tracker", "recommended", (c) => (Object.hasOwn(c.config, "tracking") ? true : "no old key"), () => fail('replace "tracking" with "tracker": "github" or "files" in .pdz/config.json')),
   I("Flow", "Protected main branch", "required", ALWAYS, R("GitHub rules; read them in the repo settings")),
   I("Flow", "CHANGELOG or release notes", "when", (c) => (hasRelease(c) ? true : "nothing is released"), changelogCheck),
   I("Run", "Logs, health check, the way to undo a release", "when", (c) => (hasDeploy(c) ? true : "nothing is deployed"), R("the release step must use them")),
@@ -564,7 +567,13 @@ export async function main(argv, deps = {}) {
     process.stderr.write(`${e.message}\n`);
     return EXIT.USAGE;
   }
-  const results = evaluate(dir, { kind: picked.kind, config, runner: deps.runner ?? run });
+  let results;
+  try {
+    results = evaluate(dir, { kind: picked.kind, config, runner: deps.runner ?? run });
+  } catch (e) {
+    process.stderr.write(`${e.message}\n`);
+    return EXIT.USAGE;
+  }
   const count = (s) => results.filter((r) => r.status === s).length;
   const failed = results.filter((r) => r.status === "fail");
   const lines = [`Kind: ${picked.kind} (${picked.how})`, ...table(results)];
