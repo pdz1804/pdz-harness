@@ -81,6 +81,31 @@ test("sync creates a milestone, a parent and sub-issues, and a second run create
   assert.equal(writesOf(gh, "issue create").length, 0);
 });
 
+test("sync keeps done rows without an issue, drops them from dependencies, and a second run changes nothing", () => {
+  const plan = PLAN.replace("| unit | a works | todo |", "| unit | a works | done |").replace("| 2 | unit | b works", "| 2 | unit | b works");
+  const gh = fake();
+  const first = sync({ gh, planText: plan, planPath: "p.md" });
+  assert.equal(writesOf(gh, "issue create").length, 2, "release issue and the one open task");
+  const blocked = gh.issues.find((i) => i.title === "second");
+  assert.ok(blocked.body.includes("**Depends on:** nothing"));
+  assert.ok(!gh.issues.some((i) => i.title === "first"));
+  assert.match(first.text, /\| a works \| done \|/);
+  assert.match(first.text, new RegExp(`\\| b works \\| #${blocked.number} \\|`));
+  assert.deepEqual(Object.keys(first.numbers), ["1"]);
+
+  gh.writes.length = 0;
+  const again = sync({ gh, planText: first.text, planPath: "p.md" });
+  assert.equal(again.title, "nothing to create");
+  assert.equal(gh.writes.filter((a) => a[0] === "issue").length, 0);
+  assert.equal(again.text, first.text);
+});
+
+test("status and release in github mode ignore done rows that have no issue", () => {
+  const gh = fake({ issues: [task(5, { state: "CLOSED" }), task(6)], milestones: [{ number: 1, title: "v1.2.0", state: "open" }] });
+  assert.equal(status({ gh, release: "v1.2.0" }).tasks.length, 2);
+  assert.equal(check({ gh }).status, "ok");
+});
+
 test("sync refuses private text, a closed milestone, and writes nothing on a dry run", () => {
   const gh = fake();
   const leaked = sync({ gh, planText: PLAN.replace("a works", "mail bob@corp.io"), planPath: "p.md" }); // pdz-private-ok
