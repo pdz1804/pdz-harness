@@ -7,5 +7,6 @@
   "worktree": "Create and remove task worktrees",
   "commit": "Commit, push, open a pull request and answer review comments",
   "verdict": "Give a verdict on a change",
-  "merge": "Merge, tag, publish a release and undo a release"
+  "merge": "Merge, tag, publish a release and undo a release",
+  "improve": "Mine agent history and install a learned skill into the user skills folder"
 }
