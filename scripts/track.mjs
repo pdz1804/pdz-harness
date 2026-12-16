@@ -1,10 +1,11 @@
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { fileURLToPath } from "node:url";
 import { EXIT, makeGh, print, run, runMain } from "./lib/cli.mjs";
 import { parseFrontMatter } from "./lib/frontmatter.mjs";
-import { repoConfig, repoRoot, userSettings } from "./lib/settings.mjs";
+import { deriveFiles, filesCheck, filesMove, filesRelease, filesStatus, readGit } from "./lib/files-tracker.mjs";
+import { repoConfig, repoRoot, trackerOf, userSettings } from "./lib/settings.mjs";
 import { scanText } from "./private-check.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -21,6 +22,7 @@ const names = (issue) => (issue.labels ?? []).map((l) => (typeof l === "string" 
 const splitRow = (line) => line.trim().replace(/^\|/, "").replace(/\|$/, "").split(/(?<!\\)\|/).map((c) => c.trim());
 
 // The task table is the one under "## Tasks"; its last column is Status before the first sync and Issue after.
+// An optional Note column may sit before it: files mode shows a blocker or missing detail there.
 export const LIMIT = 1000;
 // gh pages a plain list itself, so reading a whole repo can go far higher than a milestone search.
 const ALL = 100_000;
@@ -53,6 +55,8 @@ export function parsePlan(text) {
       tests: get("tests"),
       done: get("done when"),
       issue: Number(/#(\d+)/.exec(columns[last].toLowerCase() === "issue" ? cells[last] : "")?.[1] ?? 0),
+      note: get("note"),
+      status: columns[last].toLowerCase() === "status" ? cells[last] : "",
     });
   }
   if (!tasks.length) throw new Error("the task table has no rows");
@@ -61,7 +65,7 @@ export function parsePlan(text) {
   const odd = tasks.find((t) => !/^\w[\w-]*$/.test(t.id) || t.id === "release");
   if (odd) throw new Error(`task number "${odd.id}" may hold only letters, digits, "_" and "-"`);
   for (const t of tasks) for (const d of t.depends) if (!ids.has(d)) throw new Error(`task ${t.id} depends on ${d}, which is not in the table`);
-  return { release, title: String(data.title ?? release), tasks: orderByDependency(tasks), head, last, lines, eol };
+  return { release, title: String(data.title ?? release), created: data.created ? String(data.created) : undefined, tasks: orderByDependency(tasks), columns, head, last, lines, eol };
 }
 
 // Issues are created blockers first, so "Depends on #n" can name a number that already exists.
@@ -89,6 +93,15 @@ export function rewritePlan(plan, numbers) {
   };
   set(plan.head, "Issue");
   for (const t of plan.tasks) set(t.line, `#${numbers[t.id]}`);
+  return lines.join(plan.eol);
+}
+
+export function setMark(plan, id, value) {
+  const task = plan.tasks.find((t) => t.id === id);
+  const cells = splitRow(plan.lines[task.line]);
+  cells[plan.last] = value;
+  const lines = [...plan.lines];
+  lines[task.line] = `| ${cells.join(" | ")} |`;
   return lines.join(plan.eol);
 }
 
@@ -285,6 +298,38 @@ export function release({ gh, version, close = false }) {
   return { status: "ok", title: `${version} is closed` };
 }
 
+// Without a release the one plan that is in progress is meant; two would be a guess.
+export function planFile(root, release) {
+  if (release) {
+    if (!RELEASE.test(release)) throw new Error("give the release as vX.Y.Z");
+    const file = join(root, "plans", release, "plan.md");
+    if (!existsSync(file)) throw new Error(`no plan at plans/${release}/plan.md`);
+    return file;
+  }
+  const dir = join(root, "plans");
+  const open = (existsSync(dir) ? readdirSync(dir) : []).map((d) => join(dir, d, "plan.md")).filter((f) => existsSync(f) && parseFrontMatter(readFileSync(f, "utf8")).data?.status === "in-progress");
+  if (open.length !== 1) throw new Error(`give --release vX.Y.Z: ${open.length ? "more than one plan is in progress" : "no plan is in progress"}`);
+  return open[0];
+}
+
+const FILES_REFUSED = ["labels", "sync", "board"];
+
+// Files mode: the plan holds todo and done, and everything else is read from git and gh.
+function filesCommand({ cmd, values, positionals, root, gh, deps }) {
+  const file = planFile(root, cmd === "release" ? positionals[0] ?? values.release : values.release);
+  const plan = parsePlan(readFileSync(file, "utf8"));
+  const git = deps.git ?? readGit(root);
+  const rows = deriveFiles({ tasks: plan.tasks, git, gh, since: plan.created });
+  if (cmd === "status") return filesStatus({ plan, rows });
+  if (cmd === "check") return filesCheck({ plan, rows, git });
+  if (cmd === "release") return filesRelease({ plan, rows, close: values.close });
+  const [id, to] = positionals;
+  if (!id || !to) throw new Error("usage: track move <task id> <todo|done>");
+  const result = filesMove({ plan, id, to, row: rows.find((r) => r.id === id), note: values.note });
+  if (result.status === "ok") writeFileSync(file, setMark(plan, id, to));
+  return result;
+}
+
 export async function main(argv, deps = {}) {
   const [cmd, ...rest] = argv;
   const { values, positionals } = parseArgs({
@@ -295,8 +340,14 @@ export async function main(argv, deps = {}) {
   const gh = deps.gh ?? makeGh();
   const root = deps.root ?? repoRoot();
   const words = deps.words ?? userSettings().privateWords ?? [];
+  // An unreadable setting stops the command: no mode is guessed.
+  const mode = trackerOf(deps.config === undefined ? repoConfig(root) : deps.config);
   let result;
-  if (cmd === "labels") {
+  if (mode === "files" && FILES_REFUSED.includes(cmd)) {
+    result = { status: "blocked", title: `track ${cmd} needs the github tracker`, reasons: ['this repo tracks work in files: set "tracker": "github" in .pdz/config.json to use issues, labels and a board'] };
+  } else if (mode === "files" && ["status", "move", "check", "release"].includes(cmd)) {
+    result = filesCommand({ cmd, values, positionals, root, gh, deps });
+  } else if (cmd === "labels") {
     const made = ensureLabels(gh, readLabels());
     result = { status: "ok", title: `${made.length} labels are in place`, lines: made };
   } else if (cmd === "sync") {
