@@ -477,3 +477,30 @@ test("with tracking on, a pull request needs a linked issue or the no-issue labe
   assert.equal(evaluate(good({ ...withConfig({ tracking: true }), pr: { ...pr, labels: [{ name: "no-issue" }] } })).status, "ready");
   assert.equal(evaluate(good()).status, "ready");
 });
+
+const needsIssue = (cfg) => evaluate(good(withConfig(cfg)));
+const linked = (cfg) => evaluate({ ...good(withConfig(cfg)), pr: { ...good().pr, closingIssuesReferences: [{ number: 3 }] } });
+
+test("the github tracker asks for a linked issue however it is spelled, and files does not", () => {
+  for (const cfg of [{ tracker: "github" }, { tracking: true }, { tracker: "github", tracking: true }]) {
+    has(needsIssue(cfg), "no linked issue");
+    assert.equal(linked(cfg).status, "ready");
+  }
+  for (const cfg of [{ tracker: "files" }, { tracking: false }, { tracker: "files", tracking: false }, {}]) assert.equal(needsIssue(cfg).status, "ready", JSON.stringify(cfg));
+});
+
+test("a bad tracker setting stops the gate instead of choosing a mode", () => {
+  for (const cfg of [{ tracker: "Github" }, { tracker: true }, { tracker: "" }, { tracking: "true" }, { tracking: 1 }, { tracker: "files", tracking: true }, { tracker: "github", tracking: false }]) {
+    const r = needsIssue(cfg);
+    assert.equal(r.status, "blocked", JSON.stringify(cfg));
+    has(r, ".pdz/config.json");
+  }
+});
+
+test("main: a bad tracker setting exits 1 even when everything else is ready", async () => {
+  await inTempRepo({ ...good().config, tracker: "Github" }, async () => {
+    const r = await capture(() => main(["--pr", "7", "--json"], { gh: fakeGh().gh, now: () => NOW }));
+    assert.equal(r.code, 1);
+    assert.match(r.out, /must be exactly/);
+  });
+});

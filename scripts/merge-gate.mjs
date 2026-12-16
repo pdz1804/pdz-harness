@@ -1,6 +1,6 @@
 import { parseArgs } from "node:util";
 import { EXIT, makeGh, print, runMain } from "./lib/cli.mjs";
-import { repoConfig, repoRoot, userSettings } from "./lib/settings.mjs";
+import { repoConfig, repoRoot, trackerOf, userSettings } from "./lib/settings.mjs";
 
 const MIN = 60_000;
 const MISSING_CHECK_MINUTES = 10;
@@ -53,6 +53,12 @@ function patternRe(pattern) {
 export function evaluate({ pr, compare, checks = [], logs = {}, annotations = {}, threads = [], threadsTruncated = false, reviews = [], comments = [], headDate, config, settings = {}, now }) {
   if (!config) return { status: "blocked", reasons: ["no .pdz/config.json: run pdz-setup"], sha: pr?.headRefOid ?? null };
 
+  let tracker;
+  try {
+    tracker = trackerOf(config);
+  } catch (e) {
+    return { status: "blocked", reasons: [e.message], sha: pr?.headRefOid ?? null };
+  }
   const nowMs = ms(now);
   const sha = String(pr.headRefOid).toLowerCase();
   const headMs = ms(headDate);
@@ -67,7 +73,7 @@ export function evaluate({ pr, compare, checks = [], logs = {}, annotations = {}
   // 1. The pull request itself
   if (pr.state !== "OPEN") block(`pull request is ${String(pr.state).toLowerCase()}, not open`);
   if (pr.isDraft) block("pull request is a draft: mark it ready for review");
-  if (config.tracking && !(pr.closingIssuesReferences ?? []).length && !(pr.labels ?? []).some((l) => l.name === "no-issue")) {
+  if (tracker === "github" && !(pr.closingIssuesReferences ?? []).length && !(pr.labels ?? []).some((l) => l.name === "no-issue")) {
     block('no linked issue: write "Closes #<number>" in the pull request body, or label it no-issue');
   }
   if (pr.mergeable === "CONFLICTING") block("pull request has merge conflicts: update the branch from main and fix them");
