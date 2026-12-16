@@ -2,9 +2,9 @@
 id: 0001
 title: One harness of coding skills for any repo
 status: proposed
-version: 1.3
+version: 1.4
 created: 2026-12-12
-updated: 2026-12-15
+updated: 2026-12-16
 target_release: v0.1.0, v0.2.0 and v0.3.0
 ---
 
@@ -32,6 +32,7 @@ One developer, or a small team, who works with Claude Code and Codex in many rep
 | 8 | never wonder which skill to use | each risky action has exactly one owner, and a test finds skills that overlap |
 | 9 | pick a design pattern, or refactor, from a need and not from fashion | `pdz-architecture` offers a fit check and a Refactor mode (spec 0004, stories 1 to 6) |
 | 10 | turn my repeated flows into reviewed skills | `pdz-improving` mines my own history and installs only what I approved (spec 0004, stories 7 to 14) |
+| 11 | have a release show itself on GitHub | at release, `pdz-shipping` updates the repository description and topics from the release notes with `gh repo edit` |
 
 ## Not in scope
 
@@ -89,3 +90,4 @@ Each action has one owner. Every other skill hands over. `skill-check` enforces 
 | 1.1 | 2026-12-15 | One writer named for each document |
 | 1.2 | 2026-12-15 | Story 6: a page's Markdown source is kept in the repo only when the subject belongs to it |
 | 1.3 | 2026-12-15 | v0.3.0: stories 9 and 10; `pdz-architecture` gains patterns and a Refactor mode; new skill `pdz-improving` and action `improve`; `pdz-planning` alone writes plan marks; `pdz-improving` never writes repo files |
+| 1.4 | 2026-12-16 | v0.3.0: story 11, `pdz-shipping` updates the repository description and topics at release |

@@ -76,7 +76,7 @@ Outcome of both studies: [spec 0004](../../docs/specs/0004-self-improvement.md) 
 | refactoring.guru | Text copyrighted; short citation allowed if not substantial; up to 10 illustrations total with link; code examples not covered, ask | P | [policy](https://refactoring.guru/content-usage-policy) |
 | EIP | Names, problem and solution statements, sketches usable under CC BY 4.0 with attribution, otherwise all rights reserved | P | EIP page above |
 | Azure Architecture Center | Repo docs CC BY 4.0, code MIT; secondhand via mirror, verify the repo LICENSE; no Microsoft logos | A | [search result](https://gitee.com/mirrors_MicrosoftDocs/architecture-center) |
-| microservices.io, Cockburn | "All rights reserved", no open licence found | P | pages above |
+| microservices.io, Cockburn | "All rights reserved" shown; licence not found | A (absence of a licence) | pages above |
 | patterns.dev | Book is CC BY-NC 4.0 (secondhand); site licence not read | A / U | [patterns.dev](https://patterns.dev/) |
 | Fowler bliki, Anthropic post | Licence not checked | U | |
 | GoF book text | Not fetched; ideas are not copyrightable but wording is (general legal rule, not legal advice) | A | |
@@ -161,7 +161,7 @@ Retention matters: the 30-day sweep deletes the evidence. The skill should store
 
 Gate for a candidate: seen in **>= 3 sessions on >= 2 different days** (>= 2 projects raises rank, not required). One-off guard: a pattern that appears only inside one session, or only in the last 24 h, never qualifies. Wrong-habit guard: reject candidates where the user later reverted or complained after the flow (a correction right after it), and mark any "workaround for a bug since fixed" as stale by checking the date of last occurrence. A.
 
-### B4. Privacy and safety for a public repo
+### B4. Privacy and safety for a public repo - the output-path row is superseded: the script refuses any path inside a git work tree, with no ignore exception (spec 0004, story 9)
 
 | Control | How | Status |
 |---|---|---|
