@@ -2,7 +2,7 @@
 
 Every release has its notes in `docs/releases/`. This file lists them, newest first. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
-## 0.3.0 - unreleased
+## 0.3.0 - 2026-12-16
 
 - New: work is tracked in files by default, in the plan and in git; `"tracker": "github"` keeps issue tracking. `track status`, `check`, `move` and `release` work in both modes, and the setting is strict.
 - New: `pdz-architecture` gains a design-pattern fit check and a Refactor mode that moves existing code to a new shape in safe slices.
