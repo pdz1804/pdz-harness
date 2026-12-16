@@ -1,6 +1,6 @@
 {
   "name": "pdz-harness",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "private": true,
   "description": "Skills, agents and scripts that take coding work from spec to tracked release, for any coding agent",
   "license": "MIT",

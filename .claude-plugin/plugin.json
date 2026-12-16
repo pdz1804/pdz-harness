@@ -1,6 +1,6 @@
 {
   "name": "pdz",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "description": "Skills, agents and gate scripts that take coding work from spec to tracked, reviewed release",
   "author": { "name": "pdz1804" },
   "license": "MIT",
