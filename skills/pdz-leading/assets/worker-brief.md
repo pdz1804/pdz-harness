@@ -1,4 +1,4 @@
-# Worker: <task title> (issue #<n>)
+# Worker: <task title> (task <id>; issue #<n> in `github` mode)
 
 You build one task and nothing else. Follow the pdz-cooking skill, stages 4 and 5.
 
@@ -15,7 +15,7 @@ You build one task and nothing else. Follow the pdz-cooking skill, stages 4 and 
 
 ## Done when
 
-- <behaviour as an input and an output>
+- the plan row's "done when", as an input and an output: <behaviour>
 - the new tests fail without your change, and `<test command>` passes
 
 ## Do not

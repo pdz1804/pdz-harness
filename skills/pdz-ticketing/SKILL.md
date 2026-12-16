@@ -22,7 +22,7 @@ Below, `pdz <command>` means running the harness script. Its folder is `$PDZ_HOM
 ## Input
 
 - `plans/vX.Y.Z/plan.md` with status `ready` or `in-progress`, or one request to record.
-- `.pdz/config.json` with `"tracking": true`. Without it, say that this repo does not track work in issues, and stop.
+- `.pdz/config.json` with `"tracker": "github"`. In `files` mode (the default) say that this repo tracks work in the plan and git, point to `pdz track status`, and stop. A config with only the old `tracking: true` also reads as `github`; `repo-check` warns about it.
 
 ## Output
 

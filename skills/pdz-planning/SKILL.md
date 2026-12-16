@@ -29,7 +29,8 @@ Below, `pdz <command>` means running the harness script. Its folder is `$PDZ_HOM
 - `plans/vX.Y.Z/plan.md`, from [the plan template](assets/plan.md). Its front matter: `title`, `status`, `release`, `created`, `updated`, `specs`, `decisions`.
 - `plans/vX.Y.Z/research.md` when the plan needed research: each finding with its source.
 - `docs/decisions/NNNN-title.md` for each hard-to-undo choice, from [the decision template](assets/decision.md).
-- When the repo tracks work (`"tracking": true`), a plan that pdz-ticketing can turn into issues.
+- When `tracker` in `.pdz/config.json` is `"github"` (`"files"` is the default), a plan that pdz-ticketing can turn into issues. The old `tracking` key is legacy: `repo-check` warns about it.
+- In `files` mode, one plan-update pull request after each wave (see "Plan update").
 - A row in `docs/decisions/log.md` for each choice made for the owner: date, work, question, decision, reason, decided by (owner or decider), how to undo.
 - A reading page of the plan (see "Reading page" below).
 
@@ -94,7 +95,17 @@ When work moves, update the task rows **and** the plan's `status` and `updated`,
 
 ## Issues
 
-When the repo tracks work, hand the ready plan to pdz-ticketing. It creates the milestone and the issues and writes their numbers into the last column, which is then headed `Issue`. From then on the status lives on GitHub: do not add a status column back.
+In `github` mode, hand the ready plan to pdz-ticketing. It creates the milestone and the issues and writes their numbers into the last column, which is then headed `Issue`. From then on the status lives on GitHub: do not add a status column back. Copy each `Decision:` comment from the issues into `docs/decisions/log.md` in the plan update, and always before the release.
+
+In `files` mode the last column is `Status`, holding `todo` or `done`. An optional `Note` column, placed before Status, says why a task is blocked or needs detail; it is text, not a state.
+
+## Plan update
+
+Only this skill writes marks in the plan; a task's pull request never does. In `files` mode the lead asks for one plan-update pull request after each wave:
+1. `git switch -c plan/<version>` from the fresh default branch. Do not use `pdz worktree create`: worktree names cannot carry dots, and this branch is not a task.
+2. `pdz track check --release vX.Y.Z` lists each merged task whose mark is missing. Give `--release` always: without it the command works only while exactly one plan is in progress. Without `gh` it says "cannot verify": stop and report.
+3. `pdz track move <id> done --release vX.Y.Z` for each of them (the task id, such as `T2`; it refuses a task that did not derive as done). Add Notes, and update `status` and `updated` as in stage 7.
+4. Open the pull request with no closing line. In `github` mode the plan sync pull request is the same kind and carries `no-issue`.
 
 ## Reading page
 

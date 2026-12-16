@@ -53,7 +53,7 @@ Below, `pdz <command>` means running the harness script. Its folder is `$PDZ_HOM
 
 ### 4. Release (when the plan asks for one)
 
-With tracking on, run `pdz track release vX.Y.Z` first. It refuses while a task is open: finish the task, or move it to a later milestone with the owner's agreement.
+Run `pdz track release vX.Y.Z` first, in both modes. In `files` mode it refuses while a plan mark disagrees with git, so wait for pdz-planning's plan-update pull request to merge. In `github` mode it refuses while a task is open. Either way: finish the task, or move it to a later release with the owner's agreement.
 
 1. The version follows Semantic Versioning:
    - **patch:** fixes only;
@@ -65,7 +65,8 @@ With tracking on, run `pdz track release vX.Y.Z` first. It refuses while a task 
 3. Tag the merge commit: `git tag -a vX.Y.Z -m "vX.Y.Z" <sha>`, then `git push origin vX.Y.Z`.
 4. Publish: `gh release create vX.Y.Z --notes-file docs/releases/vX.Y.Z.md --verify-tag`. Add the build files when the project ships them. When a release workflow builds them, wait for it and read its logs.
 
-5. With tracking on, after the release is published and tested: `pdz track release vX.Y.Z --close` closes the release issue and the milestone. Comment the pass/fail table on the release issue first.
+5. Update the repository page from the release notes: `gh repo edit --description "<one line>" --add-topic <topic>` (once per topic). Take the text from `docs/releases/vX.Y.Z.md`, not from memory, and change only what the notes say changed. Nothing private goes in it.
+6. In `github` mode, after the release is published and tested: `pdz track release vX.Y.Z --close` closes the release issue and the milestone. Comment the pass/fail table on the release issue first. In `files` mode there is nothing to close.
 
 ### 5. Deploy (when the project deploys)
 
