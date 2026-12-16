@@ -41,7 +41,7 @@ What it leaves to others:
 
 ## Stages
 
-Stage 7 is for judging only, and stage 9 for Refactor only. All modes use stages 1 to 5 as their questions. **Design** answers them with choices. **Judge** answers them from the code as it is, then tests the answers in stage 7. **Refactor** does what Judge does (stages 1 to 5 and 7), chooses a target in stage 6, then plans the move in stage 9.
+Stage 7 is for judging only, and stage 9 for Refactor only. All modes use stages 1 to 5 as their questions. **Design** answers them with choices. **Judge** answers them from the code as it is, then tests the answers in stage 7. **Refactor** runs stages 1 to 5, 7, 6 and 9, then 8 and 10: judge the code as it is, choose a target, plan the move, then rank risks and hand over.
 
 ### 1. What forces the design
 

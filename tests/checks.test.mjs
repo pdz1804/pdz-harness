@@ -1,6 +1,7 @@
 import "./git-env.mjs";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -117,6 +118,9 @@ test("skill-check refuses a pattern-index row with no https link", () => {
   assert.equal(checkSkills(dir, { verdict: "" }).problems.length, 1);
   write("| slow call | Retry | https://example.org/retry |");
   assert.deepEqual(checkSkills(dir, { verdict: "" }).problems, []);
+  write("| see https://example.org/x for retry | Retry | n/a |");
+  assert.match(checkSkills(dir, { verdict: "" }).problems.join("\n"), /line 3 has no https link/);
+  write("| slow call | Retry | https://example.org/retry |");
   assert.deepEqual(indexRowsWithoutLink("# t\n\nplain text\n"), []);
 });
 
@@ -126,10 +130,16 @@ test("skill-check refuses a description with no \"Not for\" clause, and nothing 
   assert.deepEqual(checkSkills(dir, { verdict: "" }).problems, ['pdz-a: description must say what it is "Not for"']);
 });
 
-test("a skills folder path with a space is decoded, not left as %20", () => {
-  const url = new URL("file:///C:/my%20repo/skills");
-  assert.doesNotMatch(fileURLToPath(url), /%20/);
-  assert.match(fileURLToPath(url), /my repo/);
+test("the real-skills test still passes when the repo path has a space", () => {
+  // Runs that test from a copy under a folder with a space; an undecoded %20 makes it throw.
+  const root = join(mkdtempSync(join(tmpdir(), "with space-")), "repo");
+  const here = join(import.meta.dirname, "..");
+  for (const part of ["scripts", "skills", "tests", "docs/specs", ".github/workflows"]) {
+    cpSync(join(here, part), join(root, part), { recursive: true });
+  }
+  const run = spawnSync(process.execPath, ["--test", "--test-name-pattern=every real skill passes", "tests/checks.test.mjs"], { cwd: root, encoding: "utf8", env: { ...process.env, NODE_TEST_CONTEXT: undefined } });
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+  assert.match(run.stdout, /pass 1\b/);
 });
 
 test("pdz-setup's copy of the repo standard matches the spec", async () => {

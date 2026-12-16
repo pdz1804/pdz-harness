@@ -1,6 +1,6 @@
 # Refactor mode and the migration stage
 
-Refactor mode is for existing code that must change shape without a rewrite and without a stop. It uses the stages of the main file on the code as it is, then adds stage 9, the migration.
+Refactor mode is for existing code that must change shape without a rewrite and without a stop. It uses the stages of the main file on the code as it is, then adds stage 9, the migration. The order is stages 1 to 5, 7, 6 and 9, then 8 (ranked risks) and 10 (check and hand over); none is skipped.
 
 ## Before the migration
 

@@ -24,7 +24,9 @@ export function indexRowsWithoutLink(text) {
     if (!line.trimStart().startsWith("|")) return;
     if (/^\s*\|[\s:|-]+\|\s*$/.test(line)) return;
     if (/^\s*\|[\s:|-]+\|\s*$/.test(lines[i + 1] ?? "")) return;
-    if (!/https:\/\/[^\s|)]+/.test(line)) bad.push(i + 1);
+    // The source is the last cell; a URL in the prose column does not count.
+    const cells = line.trim().replace(/^\||\|$/g, "").split("|");
+    if (!/^\s*https:\/\/\S+\s*$/.test(cells.at(-1))) bad.push(i + 1);
   });
   return bad;
 }
