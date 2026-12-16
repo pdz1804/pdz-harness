@@ -5,6 +5,7 @@ const COMMANDS = {
   "commit-msg": "Check a commit message: format, no tool attribution, no private data",
   install: "Install, upgrade, uninstall or show the pdz skills for Claude Code and Codex",
   "merge-gate": "Say whether a pull request may be merged",
+  mine: "Count repeated flows in your agent history, then lint, install or purge what it found",
   page: "Build a reading page from Markdown, or check a page in light, dark and phone width",
   "post-review": "Post a review with line comments to a pull request",
   "private-check": "Refuse secrets, home folders and private words",
