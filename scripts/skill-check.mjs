@@ -16,6 +16,21 @@ function similarity(a, b) {
   return both / Math.max(1, Math.min(A.size, B.size));
 }
 
+// A catalog row without a source link cannot be told from copied or invented text.
+export function indexRowsWithoutLink(text) {
+  const bad = [];
+  const lines = text.split(/\r?\n/);
+  lines.forEach((line, i) => {
+    if (!line.trimStart().startsWith("|")) return;
+    if (/^\s*\|[\s:|-]+\|\s*$/.test(line)) return;
+    if (/^\s*\|[\s:|-]+\|\s*$/.test(lines[i + 1] ?? "")) return;
+    // The source is the last cell; a URL in the prose column does not count.
+    const cells = line.trim().replace(/^\||\|$/g, "").split("|");
+    if (!/^\s*https:\/\/\S+\s*$/.test(cells.at(-1))) bad.push(i + 1);
+  });
+  return bad;
+}
+
 export function checkSkills(skillsDir, actions) {
   const problems = [];
   const owners = Object.fromEntries(Object.keys(actions).map((a) => [a, []]));
@@ -49,6 +64,10 @@ export function checkSkills(skillsDir, actions) {
       if (!existsSync(full)) at(`link to missing file ${target}`);
       else if (relative(dir, full).startsWith("..") && !relative(skillsDir, full).startsWith("..")) at(`link leaves the skill folder: ${target}`);
       else if (relative(dir, full).split(/[\\/]/).length > 2) at(`link goes deeper than one folder: ${target}`);
+    }
+    const index = join(dir, "references", "pattern-index.md");
+    if (existsSync(index)) {
+      for (const n of indexRowsWithoutLink(readFileSync(index, "utf8"))) at(`references/pattern-index.md line ${n} has no https link`);
     }
     const owns = String(data.metadata?.owns ?? "").split(/[\s,]+/).filter(Boolean);
     for (const a of owns) {
