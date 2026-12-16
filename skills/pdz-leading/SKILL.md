@@ -31,7 +31,7 @@ Below, `pdz <command>` means running the harness script. Its folder is `$PDZ_HOM
 Never rely on memory of an earlier session. Read, in this order:
 
 1. `AGENTS.md`, and the newest folder in `plans/`.
-2. With tracking on: `pdz track status`, and the `Decision:` comments on the release issue and all the release's task issues, open or closed. With tracking off: the Status column of the plan.
+2. `pdz track status` in both modes (`tracker` in `.pdz/config.json`: `files` by default, `github` on request). In `files` mode it derives each task from git (branch, worktree, pull request) and `pdz track check` lists marks that lag. In `github` mode also read the `Decision:` comments on the release issue and all the release's task issues, open or closed.
 3. `gh pr list`, then `pdz merge-gate --pr <n>` for each open one.
 4. `pdz worktree list`.
 
@@ -45,7 +45,8 @@ Take the first row that applies.
 |---|---|---|
 | no spec for the goal | write it | pdz-spec |
 | a spec and no plan | plan it, then get it approved (see "Decide without the owner") | pdz-planning |
-| an approved plan and no issues (tracking on) | create them | pdz-ticketing |
+| an approved plan and no issues (`github` mode) | create them | pdz-ticketing |
+| merged tasks whose plan marks are not written (`files` mode, after a wave) | ask for one plan-update pull request | pdz-planning |
 | an open pull request with findings or red checks | fix them | a worker |
 | an open pull request without a verdict | review it | a reviewer |
 | a pull request the merge gate calls ready | merge and test it | pdz-shipping |
@@ -57,7 +58,7 @@ When the plan is already approved, or the owner said not to wait, do not ask aga
 ## 3. Hand out work
 
 - At most three workers at once, and only for tasks that share no file. Contracts others depend on go first, alone.
-- Before a worker starts: `pdz track move <n> in-progress`.
+- Before a worker starts, in `github` mode: `pdz track move <n> in-progress`. In `files` mode nothing is marked: the worker's branch and worktree show it.
 - Each worker gets [the worker brief](assets/worker-brief.md), filled in. Each reviewer gets [the reviewer brief](assets/reviewer-brief.md). A subagent knows nothing you do not write down.
 - The reviewer is always a fresh agent that did not write the code.
 - Where the host has no subagents, do the same briefs yourself, one after the other, and say in the report that the review was not independent.
@@ -70,18 +71,20 @@ A worker's report is a claim. Check the branch: the commits exist, the named tes
 
 | Status | Do |
 |---|---|
-| DONE | run stages 6 and 7 of pdz-cooking: review, then push and open the pull request with `Closes #<n>` |
+| DONE | run stages 6 and 7 of pdz-cooking: review, then push and open the pull request (with `Closes #<n>` in `github` mode only) |
 | DONE_WITH_CONCERNS | settle each concern first |
-| BLOCKED | `pdz track move <n> blocked --note "<why>"`, take another task |
+| BLOCKED | `github` mode: `pdz track move <n> blocked --note "<why>"`; `files` mode: ask pdz-planning to put the reason in the row's Note column. Take another task |
 | NEEDS_CONTEXT | add what is missing and send a new brief, once |
 
 After a second failure on the same task, stop and report it. The same brief sent twice fails twice.
+
+After each wave of merges in `files` mode, ask pdz-planning for one plan-update pull request that writes every mark. Task pull requests never edit the plan, so they never collide on it. Do not start the release until it is merged.
 
 ## 5. Loop, and when to stop
 
 Go back to step 1 after each result. Without a `decider` (below), stop and ask the owner when:
 - the plan needs approval, or a change would alter the spec;
-- only `human-only`, blocked or needs-detail tasks remain;
+- only `human-only`, blocked or needs-detail tasks remain (in `files` mode, tasks whose Note says so);
 - a release, a deploy or anything that cannot be undone is next and was not already approved;
 - a task changes login, money, personal data or a security rule, before it is merged.
 
@@ -91,8 +94,8 @@ While one thing waits for the owner, go on with what does not depend on it.
 
 When `~/.pdz/settings.json` names a `decider`, never put a question to the owner. For each choice the owner would otherwise make, including approving a plan, changing a spec and accepting a decision record:
 1. Write the question and each option so it stands alone. Hand them to a fresh agent of the kind `decider` names, without your own preference.
-2. Act on its answer, and record it at once as an issue comment starting `Decision:`, on the task's issue or else the release issue, with nothing private in it. With tracking off, have pdz-planning write the log row at once.
-3. Have pdz-planning copy those comments into `docs/decisions/log.md` in the next plan update, and always before the release. Do not add rows in a task's branch: two branches adding rows would conflict.
+2. Act on its answer. In `github` mode record it at once as an issue comment starting `Decision:`, on the task's issue or else the release issue, with nothing private in it. In `files` mode have pdz-planning write the log row at once.
+3. In `github` mode have pdz-planning copy those comments into `docs/decisions/log.md` in the next plan update, and always before the release. Do not add rows in a task's branch: two branches adding rows would conflict.
 4. A choice that is hard to undo also gets a decision record. The decider may accept the record; doing the irreversible thing still waits for the owner.
 
 When no fresh agent of that kind can answer, do not decide it yourself: list it under "waits for the owner".
@@ -112,7 +115,7 @@ The report ends with what was decided and where it is logged, not with a questio
 
 ## Report
 
-| Task | Issue | Pull request | State | Note |
+| Task | Issue (`github` mode) | Pull request | State | Note |
 |---|---|---|---|---|
 
 Then: what was released, what waits for the owner and why, and the next step.

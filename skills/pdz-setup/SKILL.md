@@ -98,12 +98,12 @@ Work through the failed items of `repo-check`, in this order. Use the templates 
 
 ### Tracking (ask once)
 
-Ask the owner whether work in this repo is tracked in GitHub issues. When yes:
-- set `"tracking": true` in `.pdz/config.json`;
+The default is `"tracker": "files"` in `.pdz/config.json`: the plan holds each task's `todo` or `done`, and git shows the rest. Ask the owner whether to use GitHub issues instead. Never write the old `tracking` key; `repo-check` warns about it. To switch the mode later, change the one `tracker` value (`pdz track sync` keeps rows already done). When `github`:
+- set `"tracker": "github"` in `.pdz/config.json`;
 - run `pdz track labels`;
 - add [the task form](assets/issue-task.yml) as `.github/ISSUE_TEMPLATE/task.yml`, and bug and feature forms;
 - add [the status workflow](assets/clear-status.yml) as `.github/workflows/clear-status.yml`, so a closed issue drops its `status:` label;
-- add `Closes #` to the pull request template;
+- add `Closes #` to the pull request template (only for `github`; leave it out for `files`);
 - offer `pdz track board`.
 
 ### 4. Commit
