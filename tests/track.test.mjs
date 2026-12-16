@@ -81,6 +81,42 @@ test("sync creates a milestone, a parent and sub-issues, and a second run create
   assert.equal(writesOf(gh, "issue create").length, 0);
 });
 
+test("sync keeps done rows without an issue, drops them from dependencies, and a second run changes nothing", () => {
+  const plan = PLAN.replace("| unit | a works | todo |", "| unit | a works | done |").replace("| 2 | unit | b works", "| 2 | unit | b works");
+  const gh = fake();
+  const first = sync({ gh, planText: plan, planPath: "p.md" });
+  assert.equal(writesOf(gh, "issue create").length, 2, "release issue and the one open task");
+  const blocked = gh.issues.find((i) => i.title === "second");
+  assert.ok(blocked.body.includes("**Depends on:** nothing"));
+  assert.ok(!gh.issues.some((i) => i.title === "first"));
+  assert.match(first.text, /\| a works \| done \|/);
+  assert.match(first.text, new RegExp(`\\| b works \\| #${blocked.number} \\|`));
+  assert.deepEqual(Object.keys(first.numbers), ["1"]);
+
+  gh.writes.length = 0;
+  const again = sync({ gh, planText: first.text, planPath: "p.md" });
+  assert.equal(again.title, "nothing to create");
+  assert.equal(gh.writes.filter((a) => a[0] === "issue").length, 0);
+  assert.equal(again.text, first.text);
+});
+
+test("sync warns when a done row still has an open issue, and leaves the plan text alone", () => {
+  const plan = PLAN.replace("| unit | a works | todo |", "| unit | a works | done |");
+  const gh = fake({ issues: [task(50, { body: `${marker("v1.2.0", "2")}\n**Depends on:** nothing`, milestone: { title: "v1.2.0" } })], milestones: [{ number: 1, title: "v1.2.0", state: "open" }] });
+  const result = sync({ gh, planText: plan, planPath: "p.md" });
+  assert.ok(result.lines.includes("task 2 is marked done but #50 is open: close it"));
+  assert.ok(!("2" in result.numbers));
+  assert.match(result.text, /\| a works \| done \|/);
+});
+
+// status and check read issues only, so a done row without an issue is invisible to them; this guards that.
+test("status and check in github mode, after a sync with a done row, report nothing wrong", () => {
+  const gh = fake();
+  sync({ gh, planText: PLAN.replace("| unit | a works | todo |", "| unit | a works | done |"), planPath: "p.md" });
+  assert.equal(status({ gh, release: "v1.2.0" }).tasks.length, 1);
+  assert.equal(check({ gh }).status, "ok");
+});
+
 test("sync refuses private text, a closed milestone, and writes nothing on a dry run", () => {
   const gh = fake();
   const leaked = sync({ gh, planText: PLAN.replace("a works", "mail bob@corp.io"), planPath: "p.md" }); // pdz-private-ok

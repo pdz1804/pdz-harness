@@ -57,6 +57,9 @@ export function parsePlan(text) {
       issue: Number(/#(\d+)/.exec(columns[last].toLowerCase() === "issue" ? cells[last] : "")?.[1] ?? 0),
       note: get("note"),
       status: columns[last].toLowerCase() === "status" ? cells[last] : "",
+      // A done mark survives sync (the cell is never turned into "#n"), so it is read from either column name.
+      // Only the exact cell "done" counts: "done?" or "done (partly)" is not a mark.
+      finished: cells[last].toLowerCase() === "done",
     });
   }
   if (!tasks.length) throw new Error("the task table has no rows");
@@ -92,7 +95,7 @@ export function rewritePlan(plan, numbers) {
     lines[i] = `| ${cells.join(" | ")} |`;
   };
   set(plan.head, "Issue");
-  for (const t of plan.tasks) set(t.line, `#${numbers[t.id]}`);
+  for (const t of plan.tasks) if (!t.finished) set(t.line, `#${numbers[t.id]}`);
   return lines.join(plan.eol);
 }
 
@@ -106,7 +109,8 @@ export function setMark(plan, id, value) {
 }
 
 export function taskBody(plan, task, numbers, planPath) {
-  const deps = task.depends.map((d) => `#${numbers[d]}`);
+  // A finished task has no issue, so nothing is left to wait for.
+  const deps = task.depends.filter((d) => !plan.tasks.find((t) => t.id === d)?.finished).map((d) => `#${numbers[d]}`);
   return [
     marker(plan.release, task.id),
     `Plan: \`${planPath}\`, task ${task.id}.`,
@@ -157,7 +161,7 @@ export function sync({ gh, planText, planPath, words = [], labels = readLabels()
   // Everything we create sits in the release's milestone, so that is the only place to look.
   const existing = (milestone ? listIssues(gh, plan.release) : []).filter((i) => MARKER.exec(i.body ?? "")?.[1] === plan.release);
   const byTask = new Map(existing.map((i) => [MARKER.exec(i.body)[2], i]));
-  const todo = plan.tasks.filter((t) => !byTask.has(t.id) && !t.issue);
+  const todo = plan.tasks.filter((t) => !t.finished && !byTask.has(t.id) && !t.issue);
 
   const reasons = refusePrivate([
     { where: "release issue", text: plan.title },
@@ -169,6 +173,11 @@ export function sync({ gh, planText, planPath, words = [], labels = readLabels()
   if (!milestone) lines.push(`milestone ${plan.release}`);
   if (!byTask.has("release")) lines.push(`release issue for ${plan.release}`);
   for (const t of todo) lines.push(`task ${t.id}: ${t.title}`);
+  // A done row with a live issue is a disagreement between plan and issues; it is reported, never settled silently.
+  for (const t of plan.tasks) {
+    const open = t.finished && byTask.get(t.id);
+    if (open?.state === "OPEN") lines.push(`task ${t.id} is marked done but #${open.number} is open: close it`);
+  }
   if (dryRun) return { status: "ok", title: lines.length ? "would create" : "nothing to create", lines };
 
   ensureLabels(gh, labels);
@@ -185,7 +194,7 @@ export function sync({ gh, planText, planPath, words = [], labels = readLabels()
   // A task that has another parent, or has moved to another release, was put there on purpose.
   const linked = new Set(byTask.has("release") ? (gh.json(["api", `repos/${slug}/issues/${parent}/sub_issues?per_page=100`]) ?? []).map((i) => i.number) : []);
   const numbers = {};
-  for (const t of plan.tasks) {
+  for (const t of plan.tasks.filter((x) => !x.finished)) {
     const known = t.issue || byTask.get(t.id)?.number;
     if (known && !linked.has(known) && isStray(gh, known, plan.release)) {
       gh.text(["issue", "edit", String(known), "--parent", String(parent)]);
