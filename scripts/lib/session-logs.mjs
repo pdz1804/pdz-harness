@@ -14,8 +14,19 @@ const SELF = /\bpdz(?:-harness)?(?:\.mjs)?["']?\s+mine\b|scripts[\\/]+mine\.mjs/
 function ranSelf(raw, o) {
   if (SELF.test(raw)) return true;
   const walk = (v, depth) => {
-    if (typeof v === "string") return SELF.test(v) || SELF.test(v.replace(/\\(["'])/g, "$1"));
-    if (depth > 8 || !v || typeof v !== "object") return false;
+    if (depth > 8) return false;
+    if (typeof v === "string") {
+      if (SELF.test(v) || SELF.test(v.replace(/\\(["'])/g, "$1"))) return true;
+      if (!/^\s*[[{]/.test(v)) return false;
+      try {
+        return walk(JSON.parse(v), depth + 1);
+      } catch {
+        return false;
+      }
+    }
+    if (!v || typeof v !== "object") return false;
+    // A command given as an argument array reads as one line only once joined.
+    if (Array.isArray(v) && v.every((x) => typeof x === "string") && SELF.test(v.join(" "))) return true;
     return Object.values(v).some((x) => walk(x, depth + 1));
   };
   return walk(o, 0);

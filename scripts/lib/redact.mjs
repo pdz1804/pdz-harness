@@ -1,10 +1,11 @@
-import { RULES } from "../private-check.mjs";
+import { RULES, scanText } from "../private-check.mjs";
 
 // Shapes that private-check does not look for but that session logs are full of.
 const EXTRA = [
   // A user folder name can hold a space, which the shared home-folder rules stop at.
-  /\b[A-Za-z]:[\\/]+Users[\\/]+[^\\/"'`<>\r\n]{1,40}(?:[\\/][^\s"'`<>]*)?/gi,
-  /(?<![\w.~-])\/(?:Users|home)\/[^/"'`<>\r\n]{1,40}(?:\/[^\s"'`<>]*)?/g,
+  // Git Bash and WSL spell the same folders as /c/Users/... and /mnt/c/Users/...
+  /\b[A-Za-z]:[\\/]+Users[\\/]+[^\\/"'`<>\r\n]+(?:[\\/][^\s"'`<>]*)?/gi,
+  /(?<![\w.~-])(?:\/mnt)?\/(?:[a-z]\/)?(?:Users|home)\/[^/"'`<>\r\n]+(?:\/[^\s"'`<>]*)?/gi,
   /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g,
   /\bBearer\s+[A-Za-z0-9._~+/=-]{10,}/gi,
   /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*/g,
@@ -19,9 +20,25 @@ const RULE_RES = RULES.map((r) => new RegExp(`(?:${r.re.source})${TAIL}`, r.re.f
 
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
+// Removed until nothing is left, since taking one marker out of "pdz-mine-pdz-mine-okok" would build another.
+export function stripMarkers(text) {
+  let out = String(text);
+  for (let prev = ""; prev !== out; ) {
+    prev = out;
+    out = out.replaceAll("pdz-mine-ok", "").replaceAll("pdz-private-ok", "");
+  }
+  return out;
+}
+
+const TOOL_NAME = /^(?:mcp__[A-Za-z0-9-]+__[A-Za-z0-9_-]+|[A-Z][A-Za-z]+|[a-z]+(?:_[a-z]+)*)$/;
+
+// Tool names reach a report the agent reads, so only plain tool-shaped names pass, and nothing that redaction would change.
+export const validToolName = (n, words = []) =>
+  typeof n === "string" && n.length <= 64 && TOOL_NAME.test(n) && redact(n, words) === n && !scanText(n, { words }).length;
+
 export function redact(text, words = []) {
   // The allow markers belong to the owner's diff review; text from a transcript must not carry them into a draft.
-  let out = String(text).replaceAll("pdz-mine-ok", "").replaceAll("pdz-private-ok", "");
+  let out = stripMarkers(text);
   for (const re of EXTRA) out = out.replace(re, "[redacted]");
   for (const re of RULE_RES) out = out.replace(re, "[redacted]");
   for (const w of words.filter(Boolean)) {

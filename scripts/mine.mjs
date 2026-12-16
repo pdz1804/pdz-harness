@@ -6,7 +6,7 @@ import { parseArgs } from "node:util";
 import { EXIT, print, run, runMain } from "./lib/cli.mjs";
 import { DAY_MS, buildCandidates } from "./lib/digest.mjs";
 import { ID, NAME, Refusal, copiedFiles, hashFiles, isSameOrInside, lintFiles, readDraft } from "./lib/draft.mjs";
-import { escapeFence } from "./lib/redact.mjs";
+import { escapeFence, stripMarkers, validToolName } from "./lib/redact.mjs";
 import { logRoots, readSession, sessionFiles } from "./lib/session-logs.mjs";
 import { parseFrontMatter } from "./lib/frontmatter.mjs";
 import { pdzHome, userSettings } from "./lib/settings.mjs";
@@ -112,7 +112,7 @@ export async function runMine({ agents = ["claude", "codex"], sinceDays, home, n
       if (r.excluded) stats.selfRuns++;
       if (!r.digest) continue;
       fresh.set(r.digest.sid, r.digest);
-      for (const [k, v] of r.grams) if (!names.has(k) && v.every((n) => /^[\w.:-]{1,64}$/.test(n) && !scanText(n, { words: cfg.words }).length)) names.set(k, v);
+      for (const [k, v] of r.grams) if (!names.has(k) && v.every((n) => validToolName(n, cfg.words))) names.set(k, v);
       for (const [k, v] of r.ex) if (v && !scanText(v, { words: cfg.words }).length) exemplars.set(k, v);
     }
   }
@@ -124,7 +124,8 @@ export async function runMine({ agents = ["claude", "codex"], sinceDays, home, n
 
   // Names for a repeated tool sequence outlive the logs, so a candidate stays readable once Claude sweeps them.
   for (const d of ledger.digests) for (const g of d.tg) count.set(g, (count.get(g) ?? 0) + 1);
-  const kept = { ...ledger.tools };
+  // Names stored by an earlier run are checked again, since the private words may have changed since.
+  const kept = Object.fromEntries(Object.entries(ledger.tools ?? {}).filter(([, v]) => Array.isArray(v) && v.every((n) => validToolName(n, cfg.words))));
   for (const [g, v] of names) if (count.get(g) >= 3) kept[g] = v;
   ledger.tools = Object.fromEntries(Object.entries(kept).filter(([g]) => count.get(g) >= 3));
 
@@ -135,7 +136,7 @@ export async function runMine({ agents = ["claude", "codex"], sinceDays, home, n
   const report = renderReport(doc, fence);
   // The last gate: whatever was derived from transcripts is scanned again before it is stored.
   for (const text of [JSON.stringify(doc), report]) {
-    const found = scanText(text.replaceAll("pdz-private-ok", ""), { words: cfg.words });
+    const found = scanText(stripMarkers(text), { words: cfg.words });
     if (found.length) throw new Refusal(`output held ${found[0].rule}; the ledger and the reports were not updated`);
   }
   writeJson(join(out, "ledger.json"), ledger);
@@ -159,7 +160,7 @@ function renderReport(doc, fence) {
     ...doc.candidates.map((c) => `| ${c.id} | ${c.signals.join("+")} | ${c.sessions} | ${c.days} | ${c.projects} | ${c.followedByUser ?? "n/a"} | ${c.lastSeen.slice(0, 10)} | ${c.stale ? "yes" : "no"} |`),
   ];
   for (const c of doc.candidates) {
-    if (c.tools) L.push("", `${c.id} tool sequence: ${c.tools.join(" > ")}`);
+    if (c.tools) L.push("", `${c.id} tool sequence:`, `<<<${fence}`, escapeFence(c.tools.join(" > ")), `${fence}>>>`);
     for (const e of c.exemplars ?? []) L.push("", `${c.id} exemplar:`, `<<<${fence}`, escapeFence(e), `${fence}>>>`);
   }
   if (doc.installed.length) {

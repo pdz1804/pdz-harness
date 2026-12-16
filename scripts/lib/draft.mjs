@@ -5,6 +5,7 @@ import { scanText } from "../private-check.mjs";
 import { LIMITS } from "../skill-check.mjs";
 import { keyed, normalizeLine } from "./digest.mjs";
 import { parseFrontMatter } from "./frontmatter.mjs";
+import { stripMarkers } from "./redact.mjs";
 
 export const MARK = "pdz-mine-ok";
 export const ID = /^c-[0-9a-f]{12}$/;
@@ -14,9 +15,19 @@ const LIMIT = { files: 40, bytes: 256 * 1024 };
 
 const URL_RE = /(?:https?|ftp|file|wss?):\/\/|\bwww\.|\bdata:[a-z]+\/[a-z]/i;
 const SHELL_LANG = /^(|sh|bash|zsh|shell|console|terminal|powershell|pwsh|ps1|cmd|bat|batch|fish)$/i;
-const SHELL_START = /^(?:\$|PS>|#!)\s*\S|^(?:sudo\s+)?(?:curl|wget|rm|rmdir|del|chmod|chown|ssh|scp|nc|ncat|npm|npx|pnpm|yarn|pip3?|node|python3?|perl|ruby|bash|sh|zsh|pwsh|powershell|cmd|iex|irm|iwr|Remove-Item|Start-Process|Set-ExecutionPolicy|Invoke-\w+|git|docker|kubectl|make|eval|exec)\s|^\.{1,2}[\\/]\S/;
-const SHELL_ANY = /\|\s*(?:ba|z)?sh\b|\|\s*(?:python3?|node|perl|ruby|pwsh|powershell|iex|cmd)\b|\$\(|&&/;
-const shellLike = (s) => SHELL_START.test(s.trim().replace(/^(?:[-*+>]|\d+\.)\s+/, "").replace(/^`+/, "")) || SHELL_ANY.test(s);
+// Commands that are a command in any letter case, and words that are also prose, so those must be lowercase.
+const SHELL_ANYCASE = /^(?:sudo\s+|nohup\s+)*(?:(?:curl|wget|rm|rmdir|chmod|chown|ssh|scp|nc|ncat|pwsh|powershell|iex|irm|iwr|Remove-Item|Start-Process|Set-ExecutionPolicy|Invoke-\w+|sudo|nohup)\s|\/(?:usr\/)?s?bin\/\S)/i;
+const SHELL_LOWER = /^(?:(?:\$|PS>|#!)\s*\S|(?:npm|npx|pnpm|yarn|pip3?|node|python3?|perl|ruby|bash|sh|zsh|cmd|del|git|docker|kubectl|make|eval|exec|source|env|time)\s|\.\s+\S|\.{1,2}[\\/]\S)/;
+const SHELL_ASSIGN = /^(?:[A-Za-z_]\w*=\S*\s+)+\S/;
+const SHELL_ANY = /\|\s*(?:ba|z)?sh\b|\|\s*(?:python3?|node|perl|ruby|pwsh|powershell|iex|cmd)\b|\$\(|&&/i;
+const DECOR = /^(?:[-*+>_#]+\s*|\d+\.\s+|`+|<[^>]*>|\*+|_+)+/;
+
+const shellLike = (s) =>
+  SHELL_ANY.test(s) ||
+  s.split(/;|\|\||\||&&|&/).some((seg) => {
+    const t = seg.trim().replace(DECOR, "").trim();
+    return SHELL_ANYCASE.test(t) || SHELL_LOWER.test(t) || SHELL_ASSIGN.test(t);
+  });
 
 export class Refusal extends Error {}
 
@@ -109,15 +120,18 @@ export function lintFiles(files, { words = [], salt = "", mined = new Set() } = 
     const text = buf.toString("utf8");
     const md = rel.endsWith(".md");
     let fence = null;
-    text.split(/\r?\n/).forEach((raw, i) => {
+    text.split(/\r\n|\r|\n/).forEach((raw, i) => {
       const at = `${rel}:${i + 1}`;
       // The kit's own allow marker must not let a drafted line past the private scan.
-      for (const f of scanText(raw.replaceAll("pdz-private-ok", ""), { words })) bad.push(`${at} ${f.rule}`);
-      const fenceOpen = md && raw.match(/^\s*```+\s*(\w*)/);
+      for (const f of scanText(stripMarkers(raw), { words })) bad.push(`${at} ${f.rule}`);
+      const fenceOpen = md && raw.match(/^\s*`{3,}(.*)$/);
+      const rest = fenceOpen ? fenceOpen[1].trim() : "";
+      const lang = /^\w*$/.test(rest) ? rest : "";
       const inShellFence = fence !== null && SHELL_LANG.test(fence);
-      if (fenceOpen) fence = fence === null ? fenceOpen[1] : null;
+      if (fenceOpen) fence = fence === null ? (lang === rest ? lang : "") : null;
       if (raw.includes(MARK)) return;
       if (URL_RE.test(raw)) bad.push(`${at} contains a URL`);
+      if (md && fenceOpen && rest !== lang && shellLike(rest)) bad.push(`${at} looks like a shell line`);
       if (md && !fenceOpen) {
         const spans = [...raw.matchAll(/`([^`]+)`/g)].some((m) => shellLike(m[1]));
         if (inShellFence || spans || shellLike(raw)) bad.push(`${at} looks like a shell line`);
