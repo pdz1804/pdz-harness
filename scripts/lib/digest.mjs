@@ -115,7 +115,8 @@ export function buildCandidates(digests, { now, minSessions = 3, minDays = 2, to
     if (!c.signals.includes(g.signal)) c.signals.push(g.signal);
     if (g.signal === "prompt") {
       c.followedByUser = Math.max(c.followedByUser ?? 0, g.members.filter((m) => m.p.fu).length);
-      const ex = g.members.map((m) => exemplars.get(`${m.d.sid}:${m.i}`)).filter(Boolean).slice(0, 2);
+      const exAll = g.members.map((m) => exemplars.get(`${m.d.sid}:${m.i}`)).filter(Boolean);
+      const ex = [...new Set(exAll)].slice(0, 2);
       if (ex.length) c.exemplars = ex;
     } else if (toolNames.has(g.gram)) {
       c.tools = toolNames.get(g.gram);

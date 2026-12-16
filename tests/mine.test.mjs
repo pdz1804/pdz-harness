@@ -505,3 +505,62 @@ test("redact removes Git Bash and WSL home folders and long user folder names wh
     assert.equal(/smith|Docs|a\.txt|Alexandria|Montgomery|Featherston|junior|z\.txt|\/x/.test(out), false, out);
   }
 });
+
+test("private words match across Unicode normalization, in redact and in lint", async () => {
+  const word = ["Ph", "ú"].join("");
+  const nfd = ["Phu", "́"].join("");
+  assert.equal(redact(`hello ${nfd} there`, [word]).includes("[private]"), true);
+  assert.equal(redact(`hello ${word} there`, [nfd]).includes("[private]"), true);
+  writeFileSync(join(home, "settings.json"), JSON.stringify({ privateWords: [nfd] }));
+  const id = await mineOnce();
+  const base = "---\nname: weekly-report\ndescription: Use when needed. Not for ad hoc summaries.\n---\n\n";
+  draftOf(id, { "SKILL.md": `${base}Written for ${word} only.\n` });
+  assert.equal(lintDraft(id).problems.some((p) => /private word/.test(p)), true);
+});
+
+test("lint refuses home folders in every form redaction removes", async () => {
+  const id = await mineOnce();
+  const base = "---\nname: weekly-report\ndescription: Use when needed. Not for ad hoc summaries.\n---\n\n";
+  for (const p of [`/c/Users/${"Bob"}/proj`, `/mnt/c/Users/${"Bob"}/proj`, `/Users/${"Phu"}/Documents`, `/home/${"Phu"}/code`]) {
+    draftOf(id, { "SKILL.md": `${base}Look in ${p} now.\n` });
+    assert.equal(lintDraft(id).problems.some((x) => /home folder/.test(x)), true, p);
+  }
+});
+
+test("lint refuses ~~~ fences and nested fences that hold shell lines, and keeps state across nesting", async () => {
+  const id = await mineOnce();
+  const base = "---\nname: weekly-report\ndescription: Use when needed. Not for ad hoc summaries.\n---\n\n";
+  for (const body of ["~~~bash\nterraform apply\n~~~", "````md\n```bash\nterraform apply\n```\n````"]) {
+    draftOf(id, { "SKILL.md": `${base}${body}\n` });
+    assert.equal(lintDraft(id).problems.some((x) => /shell line/.test(x)), true, body);
+  }
+  draftOf(id, { "SKILL.md": `${base}~~~\nplain note\n~~~\n\nAfter the fence, plain prose.\n` });
+  assert.equal(lintDraft(id).problems.some((x) => /shell line/.test(x)), true);
+  draftOf(id, { "SKILL.md": `${base}~~~md\nplain note\n~~~\n\nAfter the fence, plain prose.\n` });
+  assert.deepEqual(lintDraft(id).problems, []);
+});
+
+test("lint refuses credential shapes that redaction removes", async () => {
+  const id = await mineOnce();
+  const base = "---\nname: weekly-report\ndescription: Use when needed. Not for ad hoc summaries.\n---\n\n";
+  const forms = [
+    `${"Authorization"}: Basic dXNlcjpwYXNz`,
+    `use Bearer ${"abcdef0123456789"}XYZ please`,
+    fake.jwt,
+    `${"API_KEY"}=abc123`,
+    `${"MY_SECRET"} = hunter2`,
+    `-----${"END"} RSA PRIVATE KEY-----`,
+    `db at postgres://${"user"}:${"pw"}@host/db`,
+  ];
+  for (const f of forms) {
+    draftOf(id, { "SKILL.md": `${base}${f}\n` });
+    assert.equal(lintDraft(id).problems.length > 0, true, f);
+  }
+});
+
+test("exemplars repeated across sessions are listed once", async () => {
+  writeFileSync(join(home, "settings.json"), JSON.stringify({ improve: { exemplars: true } }));
+  for (let i = 0; i < 3; i++) claudeSession(`x${i}`, 5 + i);
+  const r = await runMine({ now: NOW });
+  assert.equal(r.candidates[0].exemplars.length, 1);
+});

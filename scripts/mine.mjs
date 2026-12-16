@@ -66,7 +66,8 @@ export function settings() {
   return {
     exemplars: s.improve?.exemplars === true,
     sinceDays: typeof since === "number" && since > 0 ? since : 90,
-    words: s.privateWords ?? [],
+    // Composed and decomposed accents are the same word to a reader and must be to the scan.
+    words: (s.privateWords ?? []).map((w) => String(w).normalize("NFC")),
   };
 }
 
@@ -113,7 +114,7 @@ export async function runMine({ agents = ["claude", "codex"], sinceDays, home, n
       if (!r.digest) continue;
       fresh.set(r.digest.sid, r.digest);
       for (const [k, v] of r.grams) if (!names.has(k) && v.every((n) => validToolName(n, cfg.words))) names.set(k, v);
-      for (const [k, v] of r.ex) if (v && !scanText(v, { words: cfg.words }).length) exemplars.set(k, v);
+      for (const [k, v] of r.ex) if (v && !scanText(v.normalize("NFC"), { words: cfg.words }).length) exemplars.set(k, v);
     }
   }
   stats.sessions = fresh.size;
@@ -136,7 +137,7 @@ export async function runMine({ agents = ["claude", "codex"], sinceDays, home, n
   const report = renderReport(doc, fence);
   // The last gate: whatever was derived from transcripts is scanned again before it is stored.
   for (const text of [JSON.stringify(doc), report]) {
-    const found = scanText(stripMarkers(text), { words: cfg.words });
+    const found = scanText(stripMarkers(text).normalize("NFC"), { words: cfg.words });
     if (found.length) throw new Refusal(`output held ${found[0].rule}; the ledger and the reports were not updated`);
   }
   writeJson(join(out, "ledger.json"), ledger);

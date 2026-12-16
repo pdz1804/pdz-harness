@@ -5,7 +5,7 @@ import { scanText } from "../private-check.mjs";
 import { LIMITS } from "../skill-check.mjs";
 import { keyed, normalizeLine } from "./digest.mjs";
 import { parseFrontMatter } from "./frontmatter.mjs";
-import { stripMarkers } from "./redact.mjs";
+import { CREDENTIAL_SHAPES, HOME_PATHS, stripMarkers } from "./redact.mjs";
 
 export const MARK = "pdz-mine-ok";
 export const ID = /^c-[0-9a-f]{12}$/;
@@ -119,19 +119,31 @@ export function lintFiles(files, { words = [], salt = "", mined = new Set() } = 
     }
     const text = buf.toString("utf8");
     const md = rel.endsWith(".md");
-    let fence = null;
-    text.split(/\r\n|\r|\n/).forEach((raw, i) => {
+    let open = null;
+    text.split(/\r\n|\r|\n/).forEach((line, i) => {
       const at = `${rel}:${i + 1}`;
-      // The kit's own allow marker must not let a drafted line past the private scan.
-      for (const f of scanText(stripMarkers(raw), { words })) bad.push(`${at} ${f.rule}`);
-      const fenceOpen = md && raw.match(/^\s*`{3,}(.*)$/);
-      const rest = fenceOpen ? fenceOpen[1].trim() : "";
+      // The kit's own allow markers must not let a drafted line past the private scan.
+      const raw = stripMarkers(line).normalize("NFC");
+      for (const f of scanText(raw, { words })) bad.push(`${at} ${f.rule}`);
+      for (const [name, re] of CREDENTIAL_SHAPES) if (re.test(raw)) bad.push(`${at} ${name}`);
+      if (HOME_PATHS.some((re) => re.test(raw))) bad.push(`${at} home folder`);
+      const m = md && raw.match(/^\s*(`{3,}|~{3,})(.*)$/);
+      const rest = m ? m[2].trim() : "";
       const lang = /^\w*$/.test(rest) ? rest : "";
-      const inShellFence = fence !== null && SHELL_LANG.test(fence);
-      if (fenceOpen) fence = fence === null ? (lang === rest ? lang : "") : null;
-      if (raw.includes(MARK)) return;
+      const inShellFence = open !== null && (SHELL_LANG.test(open.lang) || open.shellInside);
+      let fenceOpen = false;
+      if (m && !open) {
+        fenceOpen = true;
+        open = { ch: m[1][0], len: m[1].length, lang, shellInside: false };
+      } else if (m && m[1][0] === open.ch && m[1].length >= open.len && rest === "") {
+        fenceOpen = true;
+        open = null;
+      } else if (m && lang && SHELL_LANG.test(lang)) {
+        open.shellInside = true;
+      }
+      if (line.includes(MARK)) return;
       if (URL_RE.test(raw)) bad.push(`${at} contains a URL`);
-      if (md && fenceOpen && rest !== lang && shellLike(rest)) bad.push(`${at} looks like a shell line`);
+      if (md && fenceOpen && open && rest !== lang && shellLike(rest)) bad.push(`${at} looks like a shell line`);
       if (md && !fenceOpen) {
         const spans = [...raw.matchAll(/`([^`]+)`/g)].some((m) => shellLike(m[1]));
         if (inShellFence || spans || shellLike(raw)) bad.push(`${at} looks like a shell line`);
