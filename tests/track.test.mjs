@@ -379,16 +379,27 @@ test("a pull request merged before the plan was created does not mark a reused t
   assert.match(blind.T1.why, /not known/);
   assert.equal(derived({ gh: filesGh({ merged: [{ ...same, mergedAt: null }] }) }).T1.state, "unknown", "no merge time");
   assert.equal(derived({ gh: filesGh() }).T1.state, "todo", "nothing merged needs no cut-off");
+  assert.equal(derived({ gh: filesGh({ merged: [{ ...same, mergedAt: SINCE }] }) }).T1.state, "done", "a merge at the cut-off itself counts");
   assert.equal(derived({ gh: filesGh({ merged: [same] }), since: "2026-12-01T07:00:00+07:00" }).T1.state, "done", "offsets compare as times");
   assert.equal(derived({ gh: filesGh({ merged: [same] }), since: "2026-12-01T09:00:00+00:00" }).T1.state, "todo", "a same-day release is separated by time");
 });
 
 test("planStart is the oldest commit that added the plan, and null when it cannot be read", () => {
-  const ask = (out, code = 0) => planStart("/r", "plans/v1/plan.md", (cmd, args) => (assert.deepEqual(args, ["log", "--diff-filter=A", "--format=%cI", "--", "plans/v1/plan.md"]), { code, out, err: "" }));
+  const ask = (out, code = 0, shallow = "false") =>
+    planStart("/r", "plans/v1/plan.md", (cmd, args) => {
+      if (args[0] === "rev-parse") {
+        assert.deepEqual(args, ["rev-parse", "--is-shallow-repository"]);
+        return { code: 0, out: `${shallow}\n`, err: "" };
+      }
+      assert.deepEqual(args, ["log", "--follow", "--diff-filter=A", "--format=%cI", "--", "plans/v1/plan.md"]);
+      return { code, out, err: "" };
+    });
   assert.equal(ask("2026-12-02T10:00:00+07:00\n2026-12-01T10:00:00+07:00\n"), "2026-12-01T10:00:00+07:00");
   assert.equal(ask(""), null, "not committed yet");
   assert.equal(ask("", 128), null);
   assert.equal(ask("garbage\n"), null);
+  assert.equal(ask("2026-12-01T10:00:00+07:00\n", 0, "true"), null, "a shallow clone may hide the first commit");
+  assert.equal(ask("2026-12-01T10:00:00+07:00\n", 0, "unknown"), null);
 });
 
 test("ids T1 and T1-fix: the longest plan id owns a branch and a pull request", () => {
