@@ -8,7 +8,18 @@ import { redact } from "./redact.mjs";
 export const MAX_LINE = 1_000_000;
 const NAME = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 // A run of this script, in any shape it can be typed or called, must not teach itself to the ledger.
-const SELF = /pdz(?:\.mjs)?["']?\s+mine\b|scripts[\\/]+mine\.mjs/;
+const SELF = /\bpdz(?:-harness)?(?:\.mjs)?["']?\s+mine\b|scripts[\\/]+mine\.mjs/;
+
+// A command sits inside JSON strings, sometimes twice escaped, so the raw line hides its quotes; test the decoded strings.
+function ranSelf(raw, o) {
+  if (SELF.test(raw)) return true;
+  const walk = (v, depth) => {
+    if (typeof v === "string") return SELF.test(v) || SELF.test(v.replace(/\\(["'])/g, "$1"));
+    if (depth > 8 || !v || typeof v !== "object") return false;
+    return Object.values(v).some((x) => walk(x, depth + 1));
+  };
+  return walk(o, 0);
+}
 
 export function logRoots() {
   return {
@@ -122,13 +133,13 @@ export async function readSession(file, agent, { salt, words, exemplars }) {
       skipped++;
       continue;
     }
-    if (SELF.test(line.text)) return { excluded: true, skipped };
     let o;
     try {
       o = JSON.parse(line.text);
     } catch {
-      continue;
+      o = null;
     }
+    if (ranSelf(line.text, o)) return { excluded: true, skipped };
     if (!o || typeof o !== "object") continue;
     const t = Date.parse(o.timestamp);
     if (t) ts = Math.max(ts, t);

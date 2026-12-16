@@ -14,8 +14,9 @@ const LIMIT = { files: 40, bytes: 256 * 1024 };
 
 const URL_RE = /(?:https?|ftp|file|wss?):\/\/|\bwww\.|\bdata:[a-z]+\/[a-z]/i;
 const SHELL_LANG = /^(|sh|bash|zsh|shell|console|terminal|powershell|pwsh|ps1|cmd|bat|batch|fish)$/i;
-const SHELL_START = /^(?:\$|PS>|#!)\s*\S|^(?:sudo\s+)?(?:curl|wget|rm|rmdir|del|chmod|chown|ssh|scp|npm|npx|pnpm|yarn|pip3?|node|python3?|bash|sh|zsh|pwsh|powershell|cmd|iex|Invoke-\w+|git|docker|kubectl|make|eval|exec)\s/;
-const SHELL_ANY = /\|\s*(?:ba|z)?sh\b|\$\(|&&/;
+const SHELL_START = /^(?:\$|PS>|#!)\s*\S|^(?:sudo\s+)?(?:curl|wget|rm|rmdir|del|chmod|chown|ssh|scp|nc|ncat|npm|npx|pnpm|yarn|pip3?|node|python3?|perl|ruby|bash|sh|zsh|pwsh|powershell|cmd|iex|irm|iwr|Remove-Item|Start-Process|Set-ExecutionPolicy|Invoke-\w+|git|docker|kubectl|make|eval|exec)\s|^\.{1,2}[\\/]\S/;
+const SHELL_ANY = /\|\s*(?:ba|z)?sh\b|\|\s*(?:python3?|node|perl|ruby|pwsh|powershell|iex|cmd)\b|\$\(|&&/;
+const shellLike = (s) => SHELL_START.test(s.trim().replace(/^(?:[-*+>]|\d+\.)\s+/, "").replace(/^`+/, "")) || SHELL_ANY.test(s);
 
 export class Refusal extends Error {}
 
@@ -96,6 +97,10 @@ export function lintFiles(files, { words = [], salt = "", mined = new Set() } = 
     if (desc && !/not for/i.test(desc)) bad.push('description needs a "Not for" clause');
     if (body.split("\n").length > LIMITS.bodyLines) bad.push(`SKILL.md body is over ${LIMITS.bodyLines} lines`);
   }
+  // The checks below read Markdown; a script or any other file would be copied unread.
+  for (const rel of files.keys()) {
+    if (!rel.endsWith(".md") && !KIT_FILES.has(rel)) bad.push(`${rel} is not allowed; a draft holds Markdown, evals.json and meta.json`);
+  }
   for (const [rel, buf] of files) {
     if (buf.includes(0)) {
       bad.push(`${rel} is not text`);
@@ -114,8 +119,8 @@ export function lintFiles(files, { words = [], salt = "", mined = new Set() } = 
       if (raw.includes(MARK)) return;
       if (URL_RE.test(raw)) bad.push(`${at} contains a URL`);
       if (md && !fenceOpen) {
-        const bare = raw.trim().replace(/^(?:[-*+>]|\d+\.)\s+/, "").replace(/^`+/, "");
-        if (inShellFence || SHELL_START.test(bare) || SHELL_ANY.test(raw)) bad.push(`${at} looks like a shell line`);
+        const spans = [...raw.matchAll(/`([^`]+)`/g)].some((m) => shellLike(m[1]));
+        if (inShellFence || spans || shellLike(raw)) bad.push(`${at} looks like a shell line`);
         const n = normalizeLine(raw);
         if (mined.size && n.length >= 25 && mined.has(keyed(salt, n, 10))) bad.push(`${at} is copied from a transcript`);
       }

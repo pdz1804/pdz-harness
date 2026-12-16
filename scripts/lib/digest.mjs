@@ -6,7 +6,7 @@ const MAX_SHINGLES = 48;
 const MAX_LINE_HASHES = 40;
 const MIN_LINE = 25;
 
-// Hashes are keyed with a per-ledger salt so a short common prompt cannot be found by guessing.
+// The salt sits in the same ledger file, so it only defeats precomputed tables and matching across machines; someone holding the ledger can still guess a short prompt.
 export const keyed = (salt, text, n = 10) => createHmac("sha256", salt).update(text).digest("hex").slice(0, n);
 
 export const wordCount = (raw) => raw.trim().split(/\s+/).filter(Boolean).length;

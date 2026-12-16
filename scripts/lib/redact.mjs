@@ -2,6 +2,9 @@ import { RULES } from "../private-check.mjs";
 
 // Shapes that private-check does not look for but that session logs are full of.
 const EXTRA = [
+  // A user folder name can hold a space, which the shared home-folder rules stop at.
+  /\b[A-Za-z]:[\\/]+Users[\\/]+[^\\/"'`<>\r\n]{1,40}(?:[\\/][^\s"'`<>]*)?/gi,
+  /(?<![\w.~-])\/(?:Users|home)\/[^/"'`<>\r\n]{1,40}(?:\/[^\s"'`<>]*)?/g,
   /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g,
   /\bBearer\s+[A-Za-z0-9._~+/=-]{10,}/gi,
   /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*/g,
@@ -17,7 +20,8 @@ const RULE_RES = RULES.map((r) => new RegExp(`(?:${r.re.source})${TAIL}`, r.re.f
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 export function redact(text, words = []) {
-  let out = String(text);
+  // The allow markers belong to the owner's diff review; text from a transcript must not carry them into a draft.
+  let out = String(text).replaceAll("pdz-mine-ok", "").replaceAll("pdz-private-ok", "");
   for (const re of EXTRA) out = out.replace(re, "[redacted]");
   for (const re of RULE_RES) out = out.replace(re, "[redacted]");
   for (const w of words.filter(Boolean)) {

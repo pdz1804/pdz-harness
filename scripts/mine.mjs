@@ -87,8 +87,7 @@ function updateInstalled(out, digests, now) {
     }
     return view;
   });
-  if (changed) writeJson(file, inst);
-  return rows;
+  return { rows, save: () => changed && writeJson(file, inst) };
 }
 
 export async function runMine({ agents = ["claude", "codex"], sinceDays, home, now = Date.now() } = {}) {
@@ -118,21 +117,29 @@ export async function runMine({ agents = ["claude", "codex"], sinceDays, home, n
     }
   }
   stats.sessions = fresh.size;
+  const count = new Map();
   const merged = new Map(ledger.digests.map((d) => [d.sid, d]));
   for (const [k, d] of fresh) merged.set(k, d);
   ledger.digests = [...merged.values()].sort((a, b) => b.ts - a.ts).slice(0, LEDGER_CAP);
-  writeJson(join(out, "ledger.json"), ledger);
 
-  const candidates = buildCandidates(ledger.digests, { now, toolNames: names, exemplars });
-  const installed = updateInstalled(out, ledger.digests, now);
+  // Names for a repeated tool sequence outlive the logs, so a candidate stays readable once Claude sweeps them.
+  for (const d of ledger.digests) for (const g of d.tg) count.set(g, (count.get(g) ?? 0) + 1);
+  const kept = { ...ledger.tools };
+  for (const [g, v] of names) if (count.get(g) >= 3) kept[g] = v;
+  ledger.tools = Object.fromEntries(Object.entries(kept).filter(([g]) => count.get(g) >= 3));
+
+  const candidates = buildCandidates(ledger.digests, { now, toolNames: new Map(Object.entries(ledger.tools)), exemplars });
+  const { rows: installed, save } = updateInstalled(out, ledger.digests, now);
   const fence = `data-${randomBytes(8).toString("hex")}`;
   const doc = { generatedAt: new Date(now).toISOString(), sinceDays: days, stats, candidates, installed };
   const report = renderReport(doc, fence);
   // The last gate: whatever was derived from transcripts is scanned again before it is stored.
   for (const text of [JSON.stringify(doc), report]) {
     const found = scanText(text.replaceAll("pdz-private-ok", ""), { words: cfg.words });
-    if (found.length) throw new Refusal(`output held ${found[0].rule}; nothing was written`);
+    if (found.length) throw new Refusal(`output held ${found[0].rule}; the ledger and the reports were not updated`);
   }
+  writeJson(join(out, "ledger.json"), ledger);
+  save();
   writeJson(join(out, "candidates.json"), doc);
   writeFileAtomic(join(out, "report.md"), report);
   return { out, ...doc };
