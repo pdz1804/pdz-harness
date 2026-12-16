@@ -1,5 +1,6 @@
 import "./git-env.mjs";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -391,7 +392,7 @@ test("planStart is the oldest commit that added the plan, and null when it canno
         assert.deepEqual(args, ["rev-parse", "--is-shallow-repository"]);
         return { code: 0, out: `${shallow}\n`, err: "" };
       }
-      assert.deepEqual(args, ["log", "--follow", "--diff-filter=A", "--format=%cI", "--", "plans/v1/plan.md"]);
+      assert.deepEqual(args, ["log", "--diff-filter=A", "--format=%cI", "--", "plans/v1/plan.md"]);
       return { code, out, err: "" };
     });
   assert.equal(ask("2026-12-02T10:00:00+07:00\n2026-12-01T10:00:00+07:00\n"), "2026-12-01T10:00:00+07:00");
@@ -569,4 +570,28 @@ test("main without a committed plan cannot tell old merges from new ones", async
     assert.equal(r.code, 1);
     assert.match(r.out, /cannot verify T1: when the plan entered git is not known/);
   });
+});
+
+test("a plan copied from an earlier plan starts when the copy was committed", () => {
+  const root = mkdtempSync(join(tmpdir(), "pdz-start-"));
+  const git = (args, date) => {
+    const r = spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { cwd: root, encoding: "utf8", env: { ...process.env, GIT_COMMITTER_DATE: date, GIT_AUTHOR_DATE: date } });
+    assert.equal(r.status, 0, r.stderr);
+  };
+  try {
+    git(["init", "-q"], "2026-12-01T10:00:00Z");
+    mkdirSync(join(root, "plans", "v1"), { recursive: true });
+    mkdirSync(join(root, "plans", "v2"), { recursive: true });
+    writeFileSync(join(root, "plans", "v1", "plan.md"), "one\ntwo\nthree\nfour\n");
+    git(["add", "."], "2026-12-01T10:00:00Z");
+    git(["commit", "-qm", "docs: v1 plan"], "2026-12-01T10:00:00Z");
+    writeFileSync(join(root, "plans", "v2", "plan.md"), "one\ntwo\nthree\nfour\nfive\n");
+    git(["add", "."], "2026-12-10T10:00:00Z");
+    git(["commit", "-qm", "docs: v2 plan"], "2026-12-10T10:00:00Z");
+    assert.equal(Date.parse(planStart(root, "plans/v1/plan.md")), Date.parse("2026-12-01T10:00:00Z"));
+    assert.equal(Date.parse(planStart(root, "plans/v2/plan.md")), Date.parse("2026-12-10T10:00:00Z"));
+    assert.equal(planStart(root, "plans/v3/plan.md"), null, "not committed");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });

@@ -16,12 +16,13 @@ export function branchMatches(branch, id, ids = [id]) {
 }
 
 // Task ids restart each release, so only merges after the plan first entered git can count. A commit time (not a date)
-// separates two releases planned on one day. A shallow clone cuts history, so the oldest commit it shows may not be
+// separates two releases planned on one day. No --follow: a plan copied from an earlier one would inherit that
+// plan's date. A plan moved later gets the move commit's time, which only errs toward todo or unknown (accepted). A shallow clone cuts history, so the oldest commit it shows may not be
 // the one that added the plan: that, a plan not committed yet, or a failed git call gives null (unknown, never done).
 export function planStart(root, planPath, runner = run) {
   const shallow = runner("git", ["rev-parse", "--is-shallow-repository"], { cwd: root });
   if (shallow.code !== 0 || shallow.out.trim() !== "false") return null;
-  const r = runner("git", ["log", "--follow", "--diff-filter=A", "--format=%cI", "--", planPath], { cwd: root });
+  const r = runner("git", ["log", "--diff-filter=A", "--format=%cI", "--", planPath], { cwd: root });
   if (r.code !== 0) return null;
   const oldest = r.out.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).pop();
   return oldest && Number.isFinite(Date.parse(oldest)) ? oldest : null;
