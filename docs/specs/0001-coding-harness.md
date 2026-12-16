@@ -2,7 +2,7 @@
 id: 0001
 title: One harness of coding skills for any repo
 status: proposed
-version: 1.4
+version: 1.5
 created: 2026-12-12
 updated: 2026-12-16
 target_release: v0.1.0, v0.2.0 and v0.3.0
@@ -53,7 +53,7 @@ One developer, or a small team, who works with Claude Code and Codex in many rep
 | `pdz-understanding` | Explain anything to a reader | a repo, library, paper or idea | a guide whose claims point to their source | keeping repo docs current (`pdz-docs`) |
 | `pdz-researching` | Answer an open question from several sources | a question | a report that marks proven and unproven | explaining one known thing (`pdz-understanding`) |
 | `pdz-architecture` | Design a system, refactor an existing one in slices, or judge it; choose patterns by need | goals, or a repo | architecture pages, a pattern fit check, a migration path, decision records, ranked risks | judging one change (`pdz-reviewing`) |
-| `pdz-ticketing` | Track a plan as issues and keep the record true | a plan | milestone, issues, their state, an optional board | doing the work (`pdz-cooking`) |
+| `pdz-ticketing` | Keep a plan's task state true: in the plan and git, or as issues when the tracker is `github` | a plan | milestone, issues, their state, an optional board | doing the work (`pdz-cooking`) |
 | `pdz-leading` | Drive a goal from request to release | a goal or a release | tasks handed out, and a status table | a single step another skill owns |
 | `pdz-debugging` | Prove a cause | a failure | the cause, and a test that fails because of it | shipping the fix (`pdz-cooking`) |
 | `pdz-testing` | Design the tests and keep them fast | a repo or a feature | a test map, tests, and the number of shards to use | editing CI files (`pdz-setup`) |
@@ -91,3 +91,4 @@ Each action has one owner. Every other skill hands over. `skill-check` enforces 
 | 1.2 | 2026-12-15 | Story 6: a page's Markdown source is kept in the repo only when the subject belongs to it |
 | 1.3 | 2026-12-15 | v0.3.0: stories 9 and 10; `pdz-architecture` gains patterns and a Refactor mode; new skill `pdz-improving` and action `improve`; `pdz-planning` alone writes plan marks; `pdz-improving` never writes repo files |
 | 1.4 | 2026-12-16 | v0.3.0: story 11, `pdz-shipping` updates the repository description and topics at release |
+| 1.5 | 2026-12-16 | v0.3.0: the `pdz-ticketing` row names both tracker modes |

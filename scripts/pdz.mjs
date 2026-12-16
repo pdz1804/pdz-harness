@@ -11,7 +11,7 @@ const COMMANDS = {
   "private-check": "Refuse secrets, home folders and private words",
   "repo-check": "List what a repo is missing from the standard",
   "skill-check": "Check skill names, sizes, links and action owners",
-  track: "Track plans as GitHub issues, milestones and a board, and report their state",
+  track: "Report and check a plan's task state from files and git, or track it as GitHub issues, milestones and a board",
   worktree: "Create, list or remove task worktrees safely",
 };
 

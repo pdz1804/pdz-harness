@@ -4,6 +4,8 @@ Skills and scripts that take coding work from a spec to a tested release, for an
 
 Each risky step has one owner skill, and every yes-or-no rule is a script: work cannot be merged while a job is unfinished, a log has an unexplained error, or a review comment is open.
 
+Work is tracked in files by default, in the plan and in git, and in GitHub issues when you ask for it. Before a build, a design-pattern fit check says when a pattern is too much, and an existing codebase moves to a new shape in safe slices. `pdz-improving` turns what you repeat with your coding agents into skills you have read first.
+
 ## What is inside
 
 | Skill | One job |
@@ -14,16 +16,17 @@ Each risky step has one owner skill, and every yes-or-no rule is a script: work 
 | `pdz-cooking` | Turn one or more planned tasks into pull requests, each in its own worktree |
 | `pdz-reviewing` | Judge one change: a verdict, a summary, and comments on the exact lines |
 | `pdz-shipping` | Merge, release, test what was released, undo it |
-| `pdz-ticketing` | Track a plan as GitHub issues, a milestone and a board |
+| `pdz-ticketing` | Keep each task's state: in the plan and git by default, or as GitHub issues, a milestone and a board when the `tracker` setting says `github` |
 | `pdz-leading` | Drive a whole goal, handing work to worker and reviewer subagents |
-| `pdz-architecture` | Design a system, or judge an existing one |
+| `pdz-architecture` | Design a system, or judge an existing one; checks which design pattern fits a need (and when none does), and moves existing code to a new shape in safe slices (Refactor mode) |
 | `pdz-testing` | Design the tests and keep them fast |
 | `pdz-debugging` | Prove the cause of a failure |
 | `pdz-docs` | Keep repo docs true to the code |
 | `pdz-understanding` | Explain a repo, library, paper or idea to a reader |
 | `pdz-researching` | Answer an open question from several sources |
+| `pdz-improving` | Find what you repeat in your own agent history and turn it into a skill you approved |
 
-Three agents come with them: `pdz-lead`, `pdz-worker` and `pdz-reviewer`.
+That makes 15 skills. Three agents come with them: `pdz-lead`, `pdz-worker` and `pdz-reviewer`.
 
 The scripts behind them:
 
@@ -35,7 +38,8 @@ The scripts behind them:
 | `post-review` | every line comment lands on a changed line |
 | `skill-check` | skill names, sizes and links are right, and each action has exactly one owner |
 | `private-check` | no secret, home folder, private link or private word is in the files |
-| `track` | a plan becomes issues once, a taken task is not taken twice, and a release has no open task |
+| `track` | in `files` mode, a task's state matches git and a release has no task left; in `github` mode, a plan becomes issues once, a taken task is not taken twice, and a release has no open task |
+| `mine` | `mine` counts repeated flows in your Claude and Codex history, redacted and kept outside every repo; `lint` refuses a draft with a URL or a shell line; `install` copies a draft you approved by its hash; `purge` empties what was kept |
 | `page` | a Markdown document turned into a reading page reads well in light, dark and phone width |
 
 ## Install
@@ -65,7 +69,19 @@ Then fill in `~/.pdz/settings.json`:
 | `privateWords` | words that must never reach a public repo |
 | `reviewBot` | `trigger` (the comment that asks your review bot) and `login` (its account) |
 | `worktreeRoot` | where task worktrees are created |
+| `improve` | `exemplars` (default `false`) lets `mine` keep short redacted examples of your own prompts; `sinceDays` (default 90) is how far back it reads |
 | `decider` | the agent that settles open choices for you, such as `a fresh agent on the strongest model`. Empty means the lead asks you. Each choice is logged in `docs/decisions/log.md` |
+
+## Where work is tracked
+
+A repo chooses in `.pdz/config.json`:
+
+| `tracker` | Where a task's state lives |
+|---|---|
+| `files` (default, also when the key is missing) | The plan's Status column holds `todo` and `done`. In progress, in review and done are read from git and open or merged pull requests |
+| `github` | One issue per task, a milestone and an optional board; `merge-gate` refuses a pull request that closes no issue |
+
+The value must be exactly `files` or `github`; anything else stops `merge-gate`, `track` and `repo-check`. The old boolean `tracking` key still works (`true` means `github`) but is legacy: `repo-check` warns about it, and a config where the two keys disagree is an error.
 
 ## Use
 
