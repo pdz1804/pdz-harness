@@ -100,9 +100,20 @@ test("sync keeps done rows without an issue, drops them from dependencies, and a
   assert.equal(again.text, first.text);
 });
 
-test("status and release in github mode ignore done rows that have no issue", () => {
-  const gh = fake({ issues: [task(5, { state: "CLOSED" }), task(6)], milestones: [{ number: 1, title: "v1.2.0", state: "open" }] });
-  assert.equal(status({ gh, release: "v1.2.0" }).tasks.length, 2);
+test("sync warns when a done row still has an open issue, and leaves the plan text alone", () => {
+  const plan = PLAN.replace("| unit | a works | todo |", "| unit | a works | done |");
+  const gh = fake({ issues: [task(50, { body: `${marker("v1.2.0", "2")}\n**Depends on:** nothing`, milestone: { title: "v1.2.0" } })], milestones: [{ number: 1, title: "v1.2.0", state: "open" }] });
+  const result = sync({ gh, planText: plan, planPath: "p.md" });
+  assert.ok(result.lines.includes("task 2 is marked done but #50 is open: close it"));
+  assert.ok(!("2" in result.numbers));
+  assert.match(result.text, /\| a works \| done \|/);
+});
+
+// status and check read issues only, so a done row without an issue is invisible to them; this guards that.
+test("status and check in github mode, after a sync with a done row, report nothing wrong", () => {
+  const gh = fake();
+  sync({ gh, planText: PLAN.replace("| unit | a works | todo |", "| unit | a works | done |"), planPath: "p.md" });
+  assert.equal(status({ gh, release: "v1.2.0" }).tasks.length, 1);
   assert.equal(check({ gh }).status, "ok");
 });
 

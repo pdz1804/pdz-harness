@@ -58,6 +58,7 @@ export function parsePlan(text) {
       note: get("note"),
       status: columns[last].toLowerCase() === "status" ? cells[last] : "",
       // A done mark survives sync (the cell is never turned into "#n"), so it is read from either column name.
+      // Only the exact cell "done" counts: "done?" or "done (partly)" is not a mark.
       finished: cells[last].toLowerCase() === "done",
     });
   }
@@ -172,6 +173,11 @@ export function sync({ gh, planText, planPath, words = [], labels = readLabels()
   if (!milestone) lines.push(`milestone ${plan.release}`);
   if (!byTask.has("release")) lines.push(`release issue for ${plan.release}`);
   for (const t of todo) lines.push(`task ${t.id}: ${t.title}`);
+  // A done row with a live issue is a disagreement between plan and issues; it is reported, never settled silently.
+  for (const t of plan.tasks) {
+    const open = t.finished && byTask.get(t.id);
+    if (open?.state === "OPEN") lines.push(`task ${t.id} is marked done but #${open.number} is open: close it`);
+  }
   if (dryRun) return { status: "ok", title: lines.length ? "would create" : "nothing to create", lines };
 
   ensureLabels(gh, labels);
