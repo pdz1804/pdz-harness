@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { board, COLUMNS } from "../scripts/lib/board.mjs";
-import { branchMatches, deriveFiles, filesCheck, filesMove, filesRelease, filesStatus, readGit } from "../scripts/lib/files-tracker.mjs";
+import { branchMatches, deriveFiles, filesCheck, filesMove, filesRelease, filesStatus, planStart, readGit } from "../scripts/lib/files-tracker.mjs";
 import { trackerOf } from "../scripts/lib/settings.mjs";
 import { check, derive, findDrift, main, marker, move, parsePlan, readLabels, release, rewritePlan, setMark, status, sync } from "../scripts/track.mjs";
 
@@ -262,6 +262,7 @@ created: 2026-12-01
 | T10 | tenth | c.mjs | - | unit | c works |  | done |
 `;
 const filesPlan = () => parsePlan(FILES_PLAN);
+const SINCE = "2026-12-01T00:00:00Z";
 const nothing = { branches: [], worktrees: [] };
 const pr = (number, head, base = "main", extra = {}) => ({ number, headRefName: head, baseRefName: base, mergedAt: "2026-12-10T10:00:00Z", ...extra });
 
@@ -285,13 +286,12 @@ function filesGh({ base = "main", merged = [], open = [], failBase = false, miss
   };
   return { json, text: () => assert.fail("files mode never writes to GitHub"), calls };
 }
-const derived = (over = {}) => Object.fromEntries(deriveFiles({ tasks: filesPlan().tasks, git: nothing, since: "2026-12-01", ...over }).map((r) => [r.id, r]));
+const derived = (over = {}) => Object.fromEntries(deriveFiles({ tasks: filesPlan().tasks, git: nothing, since: SINCE, ...over }).map((r) => [r.id, r]));
 
 test("parsePlan accepts a Note column before Status and a mark can be written back", () => {
   const plan = filesPlan();
   assert.equal(plan.tasks[1].note, "waits for review");
   assert.equal(plan.tasks[1].status, "todo");
-  assert.equal(plan.created, "2026-12-01");
   const text = setMark(plan, "T2", "done");
   assert.match(text, /\| T2 \| second .* \| waits for review \| done \|/);
   assert.equal(text.split("\n").length, FILES_PLAN.split("\n").length);
@@ -374,7 +374,38 @@ test("a pull request merged before the plan was created does not mark a reused t
   assert.equal(derived({ gh: filesGh({ merged: [old] }) }).T1.state, "todo");
   const same = pr(4, "task/t1-new", "main", { mergedAt: "2026-12-01T00:30:00Z" });
   assert.equal(derived({ gh: filesGh({ merged: [old, same] }) }).T1.state, "done");
-  assert.equal(derived({ gh: filesGh({ merged: [old] }), since: undefined }).T1.state, "done", "a plan with no created date counts every merge");
+  const blind = derived({ gh: filesGh({ merged: [old] }), since: undefined });
+  assert.equal(blind.T1.state, "unknown", "no cut-off: an old merge cannot be told from this release's");
+  assert.match(blind.T1.why, /not known/);
+  assert.equal(derived({ gh: filesGh({ merged: [{ ...same, mergedAt: null }] }) }).T1.state, "unknown", "no merge time");
+  assert.equal(derived({ gh: filesGh() }).T1.state, "todo", "nothing merged needs no cut-off");
+  assert.equal(derived({ gh: filesGh({ merged: [same] }), since: "2026-12-01T07:00:00+07:00" }).T1.state, "done", "offsets compare as times");
+  assert.equal(derived({ gh: filesGh({ merged: [same] }), since: "2026-12-01T09:00:00+00:00" }).T1.state, "todo", "a same-day release is separated by time");
+});
+
+test("planStart is the oldest commit that added the plan, and null when it cannot be read", () => {
+  const ask = (out, code = 0) => planStart("/r", "plans/v1/plan.md", (cmd, args) => (assert.deepEqual(args, ["log", "--diff-filter=A", "--format=%cI", "--", "plans/v1/plan.md"]), { code, out, err: "" }));
+  assert.equal(ask("2026-12-02T10:00:00+07:00\n2026-12-01T10:00:00+07:00\n"), "2026-12-01T10:00:00+07:00");
+  assert.equal(ask(""), null, "not committed yet");
+  assert.equal(ask("", 128), null);
+  assert.equal(ask("garbage\n"), null);
+});
+
+test("ids T1 and T1-fix: the longest plan id owns a branch and a pull request", () => {
+  const plan = parsePlan(FILES_PLAN.replace("| T10 | tenth | c.mjs | - | unit | c works |  | done |", "| T1-fix | fix | c.mjs | - | unit | c works |  | todo |"));
+  const ids = plan.tasks.map((t) => t.id);
+  assert.ok(!branchMatches("task/t1-fix-login", "T1", ids));
+  assert.ok(branchMatches("task/t1-fix-login", "T1-fix", ids));
+  assert.ok(branchMatches("task/t1-other", "T1", ids));
+  const rows = (over) => Object.fromEntries(deriveFiles({ tasks: plan.tasks, git: nothing, since: SINCE, ...over }).map((r) => [r.id, r.state]));
+  assert.deepEqual(rows({ gh: filesGh({ merged: [pr(5, "task/t1-fix-login")] }) }), { T1: "todo", "T1-fix": "done", T2: "todo" });
+  assert.deepEqual(rows({ gh: filesGh({ open: [pr(5, "task/t1-fix-login")] }) }), { T1: "todo", "T1-fix": "review", T2: "todo" });
+  assert.deepEqual(rows({ gh: filesGh(), git: { branches: ["task/t1-fix-login"], worktrees: [] } }), { T1: "todo", "T1-fix": "in-progress", T2: "todo" });
+  assert.deepEqual(rows({ gh: filesGh(), git: { branches: [], worktrees: [{ path: "/w", branch: "task/t1-fix" }] } }), { T1: "todo", "T1-fix": "in-progress", T2: "todo" });
+  assert.deepEqual(rows({ gh: filesGh({ merged: [pr(6, "task/t1-a")] }) }), { T1: "done", "T1-fix": "todo", T2: "todo" });
+  const git = { branches: [], worktrees: [{ path: "/w/fix", branch: "task/t1-fix-login" }] };
+  const all = deriveFiles({ tasks: plan.tasks, git, gh: filesGh({ merged: [pr(5, "task/t1-fix-login")] }), since: SINCE });
+  assert.ok(filesCheck({ plan, rows: all, git }).reasons.some((r) => r.includes("/w/fix") && r.includes("T1-fix, which is done")));
 });
 
 test("readGit lists task branches and worktrees without reading any registry", () => {
@@ -394,7 +425,7 @@ test("readGit lists task branches and worktrees without reading any registry", (
 test("check lists merged tasks whose marks are not written, wrong done marks and stale worktrees", () => {
   const plan = filesPlan();
   const git = { branches: [], worktrees: [{ path: "/wt/t1", branch: "task/t1-a" }, { path: "/wt/t2", branch: "task/t2-b" }] };
-  const rows = deriveFiles({ tasks: plan.tasks, git, gh: filesGh({ merged: [pr(5, "task/t1-a")] }), since: plan.created });
+  const rows = deriveFiles({ tasks: plan.tasks, git, gh: filesGh({ merged: [pr(5, "task/t1-a")] }), since: SINCE });
   const r = filesCheck({ plan, rows, git });
   assert.equal(r.status, "blocked");
   assert.ok(r.reasons.some((x) => x.startsWith("T1 is merged (pull request #5)")), "merged, mark not written");
@@ -408,7 +439,7 @@ test("check lists merged tasks whose marks are not written, wrong done marks and
 
 test("release passes only once every task is merged and its mark is written", () => {
   const plan = filesPlan();
-  const rows = (merged) => deriveFiles({ tasks: plan.tasks, git: nothing, gh: filesGh({ merged }), since: plan.created });
+  const rows = (merged) => deriveFiles({ tasks: plan.tasks, git: nothing, gh: filesGh({ merged }), since: SINCE });
   const all = [pr(1, "task/t1-a"), pr(2, "task/t2-b"), pr(3, "task/t10-c")];
   assert.equal(filesRelease({ plan, rows: rows(all) }).status, "blocked", "T1 and T2 are still marked todo");
   const marked = parsePlan(setMark(parsePlan(setMark(plan, "T1", "done")), "T2", "done"));
@@ -420,7 +451,7 @@ test("release passes only once every task is merged and its mark is written", ()
 
 test("move takes a task id and refuses the derived states and unproven done", () => {
   const plan = filesPlan();
-  const rows = deriveFiles({ tasks: plan.tasks, git: nothing, gh: filesGh({ merged: [pr(5, "task/t1-a")] }), since: plan.created });
+  const rows = deriveFiles({ tasks: plan.tasks, git: nothing, gh: filesGh({ merged: [pr(5, "task/t1-a")] }), since: SINCE });
   const row = (id) => rows.find((r) => r.id === id);
   for (const to of ["in-progress", "review", "blocked", "needs-detail"]) {
     const r = filesMove({ plan, id: "T1", to, row: row("T1") });
@@ -488,7 +519,7 @@ test("main stops on a bad setting instead of picking a mode", async () => {
 test("main in files mode: status, move done, check and release work on the plan", async () => {
   await inRepo(FILES_PLAN, async (root, file) => {
     const gh = filesGh({ merged: [pr(5, "task/t1-a"), pr(6, "task/t2-b")] });
-    const deps = { gh, root, config: { tracker: "files" }, git: nothing };
+    const deps = { gh, root, config: { tracker: "files" }, git: nothing, since: SINCE };
     const shown = await capture(() => main(["status", "--release", "v1.2.0"], deps));
     assert.equal(shown.code, 0);
     assert.match(shown.out, /T1\s+done\s+first\s+\(pull request #5; plan says todo\)/);
@@ -511,11 +542,20 @@ test("main in files mode: status, move done, check and release work on the plan"
 
 test("main without gh prints unknown for files mode status and cannot verify for release", async () => {
   await inRepo(FILES_PLAN, async (root) => {
-    const deps = { gh: filesGh({ missing: true }), root, config: null, git: nothing };
+    const deps = { gh: filesGh({ missing: true }), root, config: null, git: nothing, since: SINCE };
     const shown = await capture(() => main(["status"], deps));
     assert.match(shown.out, /unknown/);
     const rel = await capture(() => main(["release", "v1.2.0"], deps));
     assert.equal(rel.code, 1);
     assert.match(rel.out, /cannot verify/);
+  });
+});
+
+test("main without a committed plan cannot tell old merges from new ones", async () => {
+  await inRepo(FILES_PLAN, async (root) => {
+    const deps = { gh: filesGh({ merged: [pr(5, "task/t1-a")] }), root, config: null, git: nothing };
+    const r = await capture(() => main(["check", "--release", "v1.2.0"], deps));
+    assert.equal(r.code, 1);
+    assert.match(r.out, /cannot verify T1: when the plan entered git is not known/);
   });
 });

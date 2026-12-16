@@ -1,10 +1,10 @@
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { fileURLToPath } from "node:url";
 import { EXIT, makeGh, print, run, runMain } from "./lib/cli.mjs";
 import { parseFrontMatter } from "./lib/frontmatter.mjs";
-import { deriveFiles, filesCheck, filesMove, filesRelease, filesStatus, readGit } from "./lib/files-tracker.mjs";
+import { deriveFiles, filesCheck, filesMove, filesRelease, filesStatus, planStart, readGit } from "./lib/files-tracker.mjs";
 import { repoConfig, repoRoot, trackerOf, userSettings } from "./lib/settings.mjs";
 import { scanText } from "./private-check.mjs";
 
@@ -65,7 +65,7 @@ export function parsePlan(text) {
   const odd = tasks.find((t) => !/^\w[\w-]*$/.test(t.id) || t.id === "release");
   if (odd) throw new Error(`task number "${odd.id}" may hold only letters, digits, "_" and "-"`);
   for (const t of tasks) for (const d of t.depends) if (!ids.has(d)) throw new Error(`task ${t.id} depends on ${d}, which is not in the table`);
-  return { release, title: String(data.title ?? release), created: data.created ? String(data.created) : undefined, tasks: orderByDependency(tasks), columns, head, last, lines, eol };
+  return { release, title: String(data.title ?? release), tasks: orderByDependency(tasks), columns, head, last, lines, eol };
 }
 
 // Issues are created blockers first, so "Depends on #n" can name a number that already exists.
@@ -319,7 +319,7 @@ function filesCommand({ cmd, values, positionals, root, gh, deps }) {
   const file = planFile(root, cmd === "release" ? positionals[0] ?? values.release : values.release);
   const plan = parsePlan(readFileSync(file, "utf8"));
   const git = deps.git ?? readGit(root);
-  const rows = deriveFiles({ tasks: plan.tasks, git, gh, since: plan.created });
+  const rows = deriveFiles({ tasks: plan.tasks, git, gh, since: deps.since === undefined ? planStart(root, relative(root, file).replaceAll("\\", "/")) : deps.since });
   if (cmd === "status") return filesStatus({ plan, rows });
   if (cmd === "check") return filesCheck({ plan, rows, git });
   if (cmd === "release") return filesRelease({ plan, rows, close: values.close });

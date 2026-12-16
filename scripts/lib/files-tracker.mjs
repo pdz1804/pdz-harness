@@ -5,11 +5,23 @@ export const PR_LIMIT = 100;
 const DERIVED = ["in-progress", "review", "blocked", "needs-detail"];
 
 // "t1" must never match "task/t10-x", so the id is followed by the end or a dash.
-export function branchMatches(branch, id) {
+// The match is case-sensitive on purpose: branches are lowercase by convention, and a miss errs toward todo.
+const matchesId = (name, id) => name === id.toLowerCase() || name.startsWith(`${id.toLowerCase()}-`);
+
+// Ids "T1" and "T1-fix" both match "task/t1-fix-login"; the longest plan id owns it, so T1 is not marked done by T1-fix's work.
+export function branchMatches(branch, id, ids = [id]) {
   if (!String(branch).startsWith("task/")) return false;
   const name = branch.slice("task/".length);
-  const want = id.toLowerCase();
-  return name === want || name.startsWith(`${want}-`);
+  return matchesId(name, id) && !ids.some((other) => other.length > id.length && matchesId(name, other));
+}
+
+// Task ids restart each release, so only merges after the plan first entered git can count. A commit time (not a date)
+// separates two releases planned on one day; a plan that is not committed yet, or a shallow clone, gives null.
+export function planStart(root, planPath, runner = run) {
+  const r = runner("git", ["log", "--diff-filter=A", "--format=%cI", "--", planPath], { cwd: root });
+  if (r.code !== 0) return null;
+  const oldest = r.out.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).pop();
+  return oldest && Number.isFinite(Date.parse(oldest)) ? oldest : null;
 }
 
 // The worktree registry is not read: `worktree remove` deletes its entry once a task merges.
@@ -29,8 +41,8 @@ export function readGit(root, runner = run) {
 }
 
 // Precedence: merged, then open, then a worktree or branch, then todo. Any gh failure is "unknown", never a guess.
-// `since` is the plan's created date: task ids restart each release, so an older merged "task/t1-..." must not
-// mark this release's T1 done.
+// `since` is when the plan entered git: an older merged "task/t1-..." must not mark this release's T1 done, so a
+// merge that would count with no cut-off, or with no mergedAt, is unknown instead.
 export function deriveFiles({ tasks, git, gh, since }) {
   let base = null;
   let baseWhy = "";
@@ -40,17 +52,22 @@ export function deriveFiles({ tasks, git, gh, since }) {
   } catch (e) {
     baseWhy = `the default branch could not be read: ${e.message.split("\n")[0]}`;
   }
+  const ids = tasks.map((t) => t.id);
+  const sinceMs = Date.parse(since ?? "");
   const pulls = (task, state) => {
     const rows = gh.json(["pr", "list", "--state", state, "--search", `head:task/${task.id.toLowerCase()}`, "--json", "number,headRefName,baseRefName,mergedAt", "--limit", String(PR_LIMIT)]) ?? [];
     if (rows.length >= PR_LIMIT) throw new Error(`${rows.length} ${state} pull requests matched, so the list may be cut short`);
-    return rows.filter((p) => branchMatches(p.headRefName, task.id));
+    return rows.filter((p) => branchMatches(p.headRefName, task.id, ids));
   };
   return tasks.map((task) => {
-    const local = git.branches.some((b) => branchMatches(b, task.id)) || git.worktrees.some((w) => w.branch && branchMatches(w.branch, task.id)) ? "in-progress" : "todo";
+    const local = git.branches.some((b) => branchMatches(b, task.id, ids)) || git.worktrees.some((w) => w.branch && branchMatches(w.branch, task.id, ids)) ? "in-progress" : "todo";
     const unknown = (why) => ({ id: task.id, state: "unknown", why, local });
     if (!base) return unknown(baseWhy);
     try {
-      const merged = pulls(task, "merged").find((p) => p.baseRefName === base && (!since || !p.mergedAt || p.mergedAt >= since));
+      const toBase = pulls(task, "merged").filter((p) => p.baseRefName === base);
+      if (toBase.length && !Number.isFinite(sinceMs)) throw new Error("when the plan entered git is not known, so an older merge cannot be told from this release's");
+      if (toBase.some((p) => !Number.isFinite(Date.parse(p.mergedAt ?? "")))) throw new Error("a merged pull request has no merge time");
+      const merged = toBase.find((p) => Date.parse(p.mergedAt) >= sinceMs);
       if (merged) return { id: task.id, state: "done", pr: merged.number, local };
       const open = pulls(task, "open")[0];
       if (open) return { id: task.id, state: "review", pr: open.number, local };
@@ -89,7 +106,8 @@ export function filesCheck({ plan, rows, git }) {
     else if (r.state !== "done" && markOf(t) === "done") reasons.push(`${t.id} is marked done but no merged pull request into the default branch was found`);
   }
   for (const w of git.worktrees) {
-    const t = w.branch && plan.tasks.find((x) => branchMatches(w.branch, x.id));
+    const ids = plan.tasks.map((x) => x.id);
+    const t = w.branch && plan.tasks.find((x) => branchMatches(w.branch, x.id, ids));
     if (t && byId.get(t.id).state === "done") reasons.push(`worktree ${w.path} belongs to ${t.id}, which is done: remove it`);
   }
   return { status: reasons.length ? "blocked" : "ok", title: reasons.length ? `${reasons.length} record(s) out of date` : "the plan agrees with git", reasons };
