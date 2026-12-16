@@ -1,4 +1,4 @@
-# Reviewer: pull request #<n> (issue #<i>)
+# Reviewer: pull request #<n> (task <id>; issue #<i> in `github` mode)
 
 Judge this change with the pdz-reviewing skill. You did not write it. Change no code.
 
@@ -8,7 +8,7 @@ Judge this change with the pdz-reviewing skill. You did not write it. Change no 
 
 ## Against
 
-- Issue #<i>: its "done when".
+- The task's "done when": the plan row in `files` mode, the issue #<i> in `github` mode.
 - Spec `<path>`, plan `<path>`, `AGENTS.md`.
 
 ## Where to look hardest

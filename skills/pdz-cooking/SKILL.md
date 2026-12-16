@@ -29,7 +29,7 @@ Below, `pdz <command>` means running the harness script. Its folder is `$PDZ_HOM
 ## Output
 
 - One open pull request per task, made from the repo's template, which `pdz merge-gate` calls ready.
-- Plan status updated: every task row and the plan's front matter.
+- No edit to the plan: in `files` mode `pdz-planning` writes the marks in one plan-update pull request, in `github` mode the issue holds the status.
 - After pdz-shipping hands back a passing table: the worktree and branch removed.
 
 ## Stages
@@ -46,7 +46,7 @@ Done when you can name the files to change, the tests to add, and how you will k
 ### 2. Plan
 
 - Use the plan's task if it exists.
-- With tracking on, mark its issue before you start: `pdz track move <n> in-progress`. When it refuses, somebody else has the task: stop. Skip this when your brief says the lead already took it.
+- Run `pdz track status --release vX.Y.Z` (needed unless exactly one plan is in progress) to see where the task stands. In `github` mode (`tracker` in `.pdz/config.json`; `files` is the default) mark its issue before you start: `pdz track move <n> in-progress`. When it refuses, somebody else has the task: stop. In `files` mode there is nothing to mark: your branch and worktree show it as in progress. Skip both when your brief says the lead already took it.
 - Without a plan, a change that touches behaviour, a dependency, CI, settings or stored data goes through pdz-spec and pdz-planning first.
 - A **small change** (typo, wording, a doc fix, nothing that runs) needs no plan file: the pull request text is the plan.
 
@@ -95,7 +95,7 @@ Done when the verdict is `ready` for the current commit.
 
 1. Push the branch.
 2. Open the pull request with the repo's template (`.github/pull_request_template.md`), or with [the default body](assets/pr-body.md) when the repo has none.
-3. Fill every section with facts from stages 5 and 6. With tracking on, the body says `Closes #<n>`; the merge gate refuses without it.
+3. Fill every section with facts from stages 5 and 6. In `github` mode the body says `Closes #<n>`; the merge gate refuses without it. In `files` mode it has no closing line, and the pull request never edits `plans/<release>/plan.md`.
 4. Then post the review from stage 6 on the pull request (pdz-reviewing does this with `pdz post-review`), so the verdict is attached to the commit.
 
 Done when the pull request exists and carries a verdict for its head commit.
@@ -132,7 +132,7 @@ After pdz-shipping returns a passing table:
 
 1. Run `pdz worktree remove <task>`.
 2. If it refuses, read why. It never deletes unmerged or uncommitted work. Fix the cause or report it; never force. If an earlier run died halfway, run it again: it finishes the folder git forgot, once the pull request is merged.
-3. With tracking on, the merge closed the issue; check that it did. Without tracking, mark the task done in the plan.
+3. In `github` mode the merge closed the issue; check that it did. In `files` mode do not mark the plan: report the merge to the lead, who asks pdz-planning for one plan-update pull request after the wave.
 
 ## Rules that do not bend
 
