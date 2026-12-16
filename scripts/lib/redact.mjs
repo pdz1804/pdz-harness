@@ -1,0 +1,30 @@
+import { RULES } from "../private-check.mjs";
+
+// Shapes that private-check does not look for but that session logs are full of.
+const EXTRA = [
+  /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g,
+  /\bBearer\s+[A-Za-z0-9._~+/=-]{10,}/gi,
+  /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*/g,
+  /\b(?:\d{1,3}\.){3}\d{1,3}\b/g,
+  /\b[A-Z][A-Z0-9_]{2,}\s*=\s*\S+/g,
+  /(?<![A-Za-z0-9+/_-])(?=[A-Za-z0-9+/_-]{32,})(?=[A-Za-z0-9+/_-]*\d)(?=[A-Za-z0-9+/_-]*[A-Za-z])[A-Za-z0-9+/_-]{32,}(?![A-Za-z0-9+/_-])/g,
+];
+
+// A rule matches only the start of a path or address; the tail goes too, or half of it would stay.
+const TAIL = "[^\\s\"'`<>]*";
+const RULE_RES = RULES.map((r) => new RegExp(`(?:${r.re.source})${TAIL}`, r.re.flags.includes("g") ? r.re.flags : `${r.re.flags}g`));
+
+const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+export function redact(text, words = []) {
+  let out = String(text);
+  for (const re of EXTRA) out = out.replace(re, "[redacted]");
+  for (const re of RULE_RES) out = out.replace(re, "[redacted]");
+  for (const w of words.filter(Boolean)) {
+    out = out.replace(new RegExp(`(?<![\\p{L}\\p{N}_])${escapeRe(w)}(?![\\p{L}\\p{N}_])`, "giu"), "[private]");
+  }
+  return out;
+}
+
+// The fence delimiter is random per run; text that could imitate its start or end is broken up.
+export const escapeFence = (text) => String(text).replaceAll("<<<", "<<\\<").replaceAll(">>>", ">>\\>");

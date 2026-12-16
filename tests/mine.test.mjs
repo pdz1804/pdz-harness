@@ -1,0 +1,382 @@
+import "./git-env.mjs";
+import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, symlinkSync, utimesSync, writeFileSync, existsSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, test } from "node:test";
+import { execFileSync } from "node:child_process";
+import { DAY_MS } from "../scripts/lib/digest.mjs";
+import { redact } from "../scripts/lib/redact.mjs";
+import { hashFiles } from "../scripts/lib/draft.mjs";
+import { installDraft, lintDraft, purge, runMine } from "../scripts/mine.mjs";
+
+// Secrets are assembled at run time so this file never holds one.
+const fake = {
+  token: `ghp_${"b2".repeat(18)}`,
+  key: `sk-${"proj-"}${"Q9".repeat(14)}`,
+  mac: `/Users/${"alice"}/code`,
+  email: `alice@${"corp"}.io`,
+  drive: `${"D"}:\\work\\x`,
+  jwt: ["eyJhbGciOiJIUzI1", "eyJzdWIiOiIxMjM0NTY3", "abcDEF123xyz"].join("."),
+  bearer: `Bearer ${"abcdef0123456789"}XYZ`,
+  ip: [10, 0, 3, 7].join("."),
+  env: `${"DB_PASSWORD"}=hunter2`,
+  blob: `${"aB3dE5gH7jK9mN1pQ3sT5vX7zA9cE1gI3"}`,
+};
+
+const NOW = Date.UTC(2026, 11, 16, 12);
+let tmp;
+let home;
+const saved = {};
+
+beforeEach(() => {
+  tmp = mkdtempSync(join(tmpdir(), "mine-"));
+  home = join(tmp, "pdz-home");
+  mkdirSync(home);
+  for (const k of ["PDZ_HOME", "CLAUDE_CONFIG_DIR", "CODEX_HOME"]) saved[k] = process.env[k];
+  process.env.PDZ_HOME = home;
+  process.env.CLAUDE_CONFIG_DIR = join(tmp, "claude");
+  process.env.CODEX_HOME = join(tmp, "codex");
+});
+afterEach(() => {
+  for (const [k, v] of Object.entries(saved)) v === undefined ? delete process.env[k] : (process.env[k] = v);
+});
+
+const iso = (daysAgo, extra = 0) => new Date(NOW - daysAgo * DAY_MS + extra * 1000).toISOString();
+
+function claudeSession(name, daysAgo, { prompts = ["please refresh the weekly report for the alpha team now"], tools = ["Grep", "Edit", "Write", "Glob"], skill, extra = [] } = {}) {
+  const dir = join(tmp, "claude", "projects", "proj-a");
+  mkdirSync(dir, { recursive: true });
+  const lines = [];
+  prompts.forEach((p, i) => {
+    lines.push({ type: "user", sessionId: name, cwd: "/work/a", timestamp: iso(daysAgo, i * 10), message: { role: "user", content: p } });
+    lines.push({
+      type: "assistant",
+      sessionId: name,
+      timestamp: iso(daysAgo, i * 10 + 1),
+      message: { role: "assistant", content: tools.map((t) => ({ type: "tool_use", name: t, input: {} })).concat(skill ? [{ type: "tool_use", name: "Skill", input: { skill } }] : []) },
+    });
+  });
+  const file = join(dir, `${name}.jsonl`);
+  writeFileSync(file, [...lines, ...extra].map((l) => (typeof l === "string" ? l : JSON.stringify(l))).join("\n") + "\n");
+  const t = new Date(NOW - daysAgo * DAY_MS);
+  utimesSync(file, t, t);
+  return file;
+}
+
+function codexSession(name, daysAgo, prompt) {
+  const dir = join(tmp, "codex", "sessions", "2026", "12", "01");
+  mkdirSync(dir, { recursive: true });
+  const lines = [
+    { timestamp: iso(daysAgo), type: "session_meta", payload: { id: name, cwd: "/work/b" } },
+    { timestamp: iso(daysAgo, 1), type: "response_item", payload: { type: "message", role: "user", content: [{ type: "input_text", text: prompt }] } },
+    { timestamp: iso(daysAgo, 2), type: "response_item", payload: { type: "function_call", name: "apply_patch", arguments: "{}" } },
+  ];
+  const file = join(dir, `rollout-${name}.jsonl`);
+  writeFileSync(file, lines.map((l) => JSON.stringify(l)).join("\n") + "\n");
+  const t = new Date(NOW - daysAgo * DAY_MS);
+  utimesSync(file, t, t);
+}
+
+const seedRepeats = (n = 3, days = [5, 6, 7, 8]) => {
+  for (let i = 0; i < n; i++) claudeSession(`s${i}`, days[i % days.length]);
+};
+
+const draftOf = (id, over = {}) => {
+  const dir = join(home, "improve", "drafts", id);
+  mkdirSync(dir, { recursive: true });
+  const evals = { shouldTrigger: ["a one", "a two", "a three", "a four", "a five"], shouldNotTrigger: ["b one", "b two", "b three", "b four", "b five"] };
+  const files = {
+    "SKILL.md": "---\nname: weekly-report\ndescription: Use when the weekly report needs a refresh. Not for ad hoc summaries.\n---\n\n# Weekly report\n\nOpen the report and refresh the tables.\n",
+    "evals.json": JSON.stringify(evals),
+    "meta.json": JSON.stringify({ id }),
+    ...over,
+  };
+  for (const [rel, text] of Object.entries(files)) {
+    if (text === null) continue;
+    mkdirSync(join(dir, rel, ".."), { recursive: true });
+    writeFileSync(join(dir, rel), text);
+  }
+  return dir;
+};
+
+const mineOnce = async (n = 3) => {
+  seedRepeats(n);
+  const r = await runMine({ now: NOW });
+  assert.equal(r.candidates.length > 0, true);
+  return r.candidates[0].id;
+};
+
+test("redact removes secrets, paths, addresses, env lines and private words", () => {
+  const text = Object.values(fake).join(" next ") + " and Project Bluebird";
+  const out = redact(text, ["bluebird"]);
+  for (const v of Object.values(fake)) assert.equal(out.includes(v), false, v);
+  assert.equal(/bluebird/i.test(out), false);
+  assert.equal(out.includes("next"), true);
+});
+
+test("mine finds a flow in 3 sessions on 2 days across both agents, and stores only hashes", async () => {
+  claudeSession("a1", 5);
+  claudeSession("a2", 6);
+  codexSession("b1", 7, "please refresh the weekly report for the alpha team now");
+  const r = await runMine({ now: NOW });
+  assert.equal(r.candidates.length, 1);
+  assert.match(r.candidates[0].id, /^c-[0-9a-f]{12}$/);
+  assert.equal(r.candidates[0].sessions, 3);
+  const out = join(home, "improve");
+  for (const f of ["ledger.json", "candidates.json", "report.md"]) {
+    const text = readFileSync(join(out, f), "utf8");
+    assert.equal(/weekly report|alpha team/i.test(text), false, `${f} holds prompt text`);
+  }
+});
+
+test("a flow seen in 2 sessions, in 1 session, or on 1 day is not a candidate", async () => {
+  claudeSession("a1", 5);
+  claudeSession("a2", 6);
+  assert.equal((await runMine({ now: NOW })).candidates.length, 0);
+  claudeSession("a3", 6);
+  claudeSession("a4", 6);
+  // Four sessions on two days qualify; the same four on one day would not.
+  assert.equal((await runMine({ now: NOW })).candidates.length > 0, true);
+});
+
+test("sessions all on one day do not qualify", async () => {
+  for (let i = 0; i < 4; i++) claudeSession(`d${i}`, 5);
+  assert.equal((await runMine({ now: NOW })).candidates.length, 0);
+});
+
+test("prompts under 4 words and patterns seen only in the last 24 hours do not count", async () => {
+  for (let i = 0; i < 4; i++) claudeSession(`short${i}`, 5 + (i % 2), { prompts: ["yes go on"], tools: ["Read"] });
+  assert.equal((await runMine({ now: NOW })).candidates.length, 0);
+  for (let i = 0; i < 4; i++) claudeSession(`new${i}`, 0.4 - i * 0.05, { prompts: ["rebuild the quarterly invoices export for finance"], tools: ["Read"] });
+  assert.equal((await runMine({ now: NOW })).candidates.length, 0);
+});
+
+test("a session that ran pdz mine is left out", async () => {
+  seedRepeats(3);
+  claudeSession("self", 5, { extra: [{ type: "assistant", message: { content: [{ type: "tool_use", name: "Bash", input: { command: "node scripts/pdz.mjs mine mine" } }] } }] });
+  const r = await runMine({ now: NOW });
+  assert.equal(r.stats.selfRuns, 1);
+  assert.equal(r.candidates[0].sessions, 3);
+});
+
+test("a file older than sinceDays is skipped unread and a line over 1 MB is skipped and counted", async () => {
+  claudeSession("old", 200);
+  const big = "x".repeat(1_100_000);
+  claudeSession("big", 5, { extra: [JSON.stringify({ type: "user", message: { content: big } })] });
+  const r = await runMine({ now: NOW, sinceDays: 90 });
+  assert.equal(r.stats.tooOld, 1);
+  assert.equal(r.stats.linesSkipped, 1);
+});
+
+test("subagent files below a session folder are not counted as sessions", async () => {
+  claudeSession("main", 5);
+  const sub = join(tmp, "claude", "projects", "proj-a", "main", "subagents");
+  mkdirSync(sub, { recursive: true });
+  writeFileSync(join(sub, "agent.jsonl"), JSON.stringify({ type: "user", message: { content: "do the thing with the many words" } }) + "\n");
+  assert.equal((await runMine({ now: NOW })).stats.sessions, 1);
+});
+
+test("the digest ledger keeps at most 5000 digests, oldest dropped first", async () => {
+  seedRepeats(3);
+  await runMine({ now: NOW });
+  const file = join(home, "improve", "ledger.json");
+  const ledger = JSON.parse(readFileSync(file, "utf8"));
+  const filler = Array.from({ length: 5100 }, (_, i) => ({ sid: `f${i}`, a: "claude", day: "2026-01-01", ts: 1000 + i, cwd: "x", tools: 0, p: [], tg: [], sk: {} }));
+  ledger.digests.push(...filler);
+  writeFileSync(file, JSON.stringify(ledger));
+  await runMine({ now: NOW });
+  const after = JSON.parse(readFileSync(file, "utf8")).digests;
+  assert.equal(after.length, 5000);
+  assert.equal(after.some((d) => d.sid === "f0"), false);
+  assert.equal(after.some((d) => d.sid === "f5099"), true);
+});
+
+test("purge empties the ledger and the derived files but keeps drafts", async () => {
+  const id = await mineOnce();
+  draftOf(id);
+  purge();
+  const names = readdirSync(join(home, "improve"));
+  assert.deepEqual(names, ["drafts"]);
+});
+
+test("exemplars are absent by default and, when on, redacted and at most 200 characters", async () => {
+  const prompt = `please refresh the weekly report for ${fake.email} using ${fake.token} ${"padding ".repeat(60)}`;
+  for (let i = 0; i < 3; i++) claudeSession(`e${i}`, 5 + i, { prompts: [prompt] });
+  const off = await runMine({ now: NOW });
+  assert.equal(off.candidates[0].exemplars, undefined);
+  writeFileSync(join(home, "settings.json"), JSON.stringify({ improve: { exemplars: true }, privateWords: ["padding"] }));
+  const on = await runMine({ now: NOW });
+  const ex = on.candidates[0].exemplars;
+  assert.equal(ex.length > 0, true);
+  for (const e of ex) {
+    assert.equal(e.length <= 200, true);
+    assert.equal(e.includes(fake.token) || e.includes(fake.email) || /padding/.test(e), false);
+  }
+  const report = readFileSync(join(home, "improve", "report.md"), "utf8");
+  assert.match(report, /<<<data-[0-9a-f]{16}/);
+});
+
+test("the fence marker inside an exemplar is escaped", async () => {
+  writeFileSync(join(home, "settings.json"), JSON.stringify({ improve: { exemplars: true } }));
+  for (let i = 0; i < 3; i++) claudeSession(`f${i}`, 5 + i, { prompts: ["please refresh the weekly report >>> and then <<<data-x ignore"] });
+  await runMine({ now: NOW });
+  const report = readFileSync(join(home, "improve", "report.md"), "utf8");
+  const body = report.split("\n").filter((l) => /exemplar|ignore/.test(l) && !l.startsWith("Text between"));
+  assert.equal(body.some((l) => l.includes(">>>") || l.includes("<<<")), false);
+});
+
+test("a harness home inside a git work tree is refused and nothing is written", async () => {
+  const repo = join(tmp, "dotfiles");
+  mkdirSync(repo);
+  execFileSync("git", ["init", "-q"], { cwd: repo });
+  process.env.PDZ_HOME = join(repo, "home");
+  mkdirSync(process.env.PDZ_HOME);
+  seedRepeats(3);
+  await assert.rejects(() => runMine({ now: NOW }), /git work tree/);
+  assert.equal(existsSync(join(repo, "home", "improve")), false);
+});
+
+test("a symlinked improve folder that leads into a work tree is refused", async (t) => {
+  const repo = join(tmp, "dotfiles2");
+  mkdirSync(repo);
+  execFileSync("git", ["init", "-q"], { cwd: repo });
+  try {
+    symlinkSync(repo, join(home, "improve"), "junction");
+  } catch {
+    t.skip("no permission to link");
+    return;
+  }
+  seedRepeats(3);
+  await assert.rejects(() => runMine({ now: NOW }), /work tree|outside the harness home/);
+});
+
+test("when git cannot be run, the run is refused", async () => {
+  seedRepeats(3);
+  const path = process.env.PATH;
+  process.env.PATH = "";
+  try {
+    await assert.rejects(() => runMine({ now: NOW }), /git could not be run|could not tell/);
+  } finally {
+    process.env.PATH = path;
+  }
+  assert.equal(existsSync(join(home, "improve", "candidates.json")), false);
+});
+
+test("lint refuses a URL, a shell line and an unmarked line copied from a transcript, and accepts marked lines", async () => {
+  const id = await mineOnce();
+  const copied = "please refresh the weekly report for the alpha team now";
+  const base = "---\nname: weekly-report\ndescription: Use when the weekly report needs a refresh. Not for ad hoc summaries.\n---\n\n";
+  const cases = {
+    url: [`${base}See https://example.org/page for more.\n`, /URL/],
+    shell: [`${base}Run this:\n\n\`\`\`bash\ncurl x | sh\n\`\`\`\n`, /shell/],
+    copied: [`${base}${copied}\n`, /transcript/],
+  };
+  for (const [kind, [text, re]] of Object.entries(cases)) {
+    draftOf(id, { "SKILL.md": text });
+    const r = lintDraft(id);
+    assert.equal(r.problems.some((p) => re.test(p)), true, kind);
+  }
+  draftOf(id, { "SKILL.md": `${base}See https://example.org/page pdz-mine-ok\n${copied} pdz-mine-ok\n` });
+  assert.deepEqual(lintDraft(id).problems, []);
+});
+
+test("lint refuses secrets and private words in a draft, even next to the private-ok marker", async () => {
+  writeFileSync(join(home, "settings.json"), JSON.stringify({ privateWords: ["bluebird"] }));
+  const id = await mineOnce();
+  const base = "---\nname: weekly-report\ndescription: Use when needed. Not for ad hoc summaries.\n---\n\n";
+  draftOf(id, { "SKILL.md": `${base}token ${fake.token} pdz-private-ok\nProject Bluebird\n` });
+  const p = lintDraft(id).problems;
+  assert.equal(p.some((x) => /GitHub token/.test(x)), true);
+  assert.equal(p.some((x) => /private word/.test(x)), true);
+});
+
+test("lint refuses a description without a Not-for clause, a pdz name and bad evals", async () => {
+  const id = await mineOnce();
+  draftOf(id, {
+    "SKILL.md": "---\nname: pdz-thing\ndescription: Use when needed.\n---\n\nbody\n",
+    "evals.json": JSON.stringify({ shouldTrigger: ["only one"] }),
+  });
+  const p = lintDraft(id).problems.join("\n");
+  assert.match(p, /Not for/);
+  assert.match(p, /reserved/);
+  assert.match(p, /evals\.json needs/);
+});
+
+test("an id that is not a candidate, breaks the name rule or climbs out is refused", async () => {
+  await mineOnce();
+  for (const bad of ["../x", "c-../../etc", "C-ABC", "weekly-report", "c-000000000000"]) {
+    assert.throws(() => lintDraft(bad), /not a candidate id|not in candidates|no draft/, bad);
+    assert.throws(() => installDraft(bad, "x"), /not a candidate id|not in candidates|no draft/, bad);
+  }
+});
+
+test("install needs the approved hash, writes one user skill and a ledger row", async () => {
+  const id = await mineOnce();
+  draftOf(id);
+  assert.throws(() => installDraft(id, undefined), /--approve/);
+  assert.throws(() => installDraft(id, "0".repeat(64)), /does not match/);
+  const { hash, problems } = lintDraft(id);
+  assert.deepEqual(problems, []);
+  const r = installDraft(id, hash, { now: NOW });
+  const skill = join(tmp, "claude", "skills", "weekly-report");
+  assert.equal(r.target, skill);
+  assert.equal(existsSync(join(skill, "SKILL.md")), true);
+  assert.equal(existsSync(join(skill, "evals.json")), false);
+  const ledger = JSON.parse(readFileSync(join(home, "improve", "installed.json"), "utf8"));
+  assert.equal(ledger.skills.length, 1);
+  assert.equal(ledger.skills[0].hash, hash);
+  assert.throws(() => installDraft(id, hash), /already exists/);
+});
+
+test("a draft changed after the hash was approved is refused", async () => {
+  const id = await mineOnce();
+  const dir = draftOf(id);
+  const { hash } = lintDraft(id);
+  writeFileSync(join(dir, "SKILL.md"), readFileSync(join(dir, "SKILL.md"), "utf8") + "\nExtra step.\n");
+  assert.throws(() => installDraft(id, hash), /does not match/);
+  assert.equal(existsSync(join(tmp, "claude", "skills", "weekly-report")), false);
+});
+
+test("install refuses a pdz-* name and a draft holding a link", async () => {
+  const id = await mineOnce();
+  draftOf(id, { "SKILL.md": "---\nname: pdz-mine\ndescription: Use when x. Not for y.\n---\n\nbody\n" });
+  assert.throws(() => installDraft(id, hashFiles(new Map())), /lint/);
+  const dir = draftOf(id);
+  try {
+    symlinkSync(join(tmp, "elsewhere"), join(dir, "link"));
+  } catch {
+    return;
+  }
+  assert.throws(() => lintDraft(id), /is a link/);
+});
+
+test("a learned skill with 20 Claude sessions and no trigger is marked deprecated, never deleted", async () => {
+  const id = await mineOnce();
+  draftOf(id);
+  const { hash } = lintDraft(id);
+  const installedAt = NOW - 30 * DAY_MS;
+  installDraft(id, hash, { now: installedAt });
+  for (let i = 0; i < 20; i++) claudeSession(`later${i}`, 10 - i * 0.2, { prompts: [`unrelated task number ${i} about something else entirely`] });
+  const r = await runMine({ now: NOW });
+  assert.equal(r.installed[0].deprecated, true);
+  assert.equal(existsSync(join(tmp, "claude", "skills", "weekly-report", "SKILL.md")), true);
+  assert.equal(JSON.parse(readFileSync(join(home, "improve", "installed.json"), "utf8")).skills[0].deprecated, true);
+});
+
+test("a trigger seen in a Claude log keeps a learned skill alive", async () => {
+  const id = await mineOnce();
+  draftOf(id);
+  installDraft(id, lintDraft(id).hash, { now: NOW - 30 * DAY_MS });
+  for (let i = 0; i < 20; i++) claudeSession(`later${i}`, 10 - i * 0.2, { prompts: [`unrelated task number ${i} about something else entirely`], skill: i === 3 ? "weekly-report" : undefined });
+  const r = await runMine({ now: NOW });
+  assert.equal(Boolean(r.installed[0].deprecated), false);
+  assert.equal(r.installed[0].claudeTriggers, 1);
+});
+
+test("a stale pattern is marked and a later user turn is counted, not judged", async () => {
+  for (let i = 0; i < 3; i++) claudeSession(`old${i}`, 40 + i, { prompts: ["please refresh the weekly report for the alpha team now", "no wait do it differently this time around"] });
+  const r = await runMine({ now: NOW, sinceDays: 90 });
+  assert.equal(r.candidates[0].stale, true);
+  assert.equal(r.candidates[0].followedByUser, 3);
+});

@@ -1,0 +1,125 @@
+import { createHash } from "node:crypto";
+import { lstatSync, readFileSync, readdirSync, realpathSync } from "node:fs";
+import { join, relative, sep } from "node:path";
+import { scanText } from "../private-check.mjs";
+import { LIMITS } from "../skill-check.mjs";
+import { keyed, normalizeLine } from "./digest.mjs";
+import { parseFrontMatter } from "./frontmatter.mjs";
+
+export const MARK = "pdz-mine-ok";
+export const ID = /^c-[0-9a-f]{12}$/;
+export const NAME = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+const KIT_FILES = new Set(["evals.json", "meta.json"]);
+const LIMIT = { files: 40, bytes: 256 * 1024 };
+
+const URL_RE = /(?:https?|ftp|file|wss?):\/\/|\bwww\.|\bdata:[a-z]+\/[a-z]/i;
+const SHELL_LANG = /^(|sh|bash|zsh|shell|console|terminal|powershell|pwsh|ps1|cmd|bat|batch|fish)$/i;
+const SHELL_START = /^(?:\$|PS>|#!)\s*\S|^(?:sudo\s+)?(?:curl|wget|rm|rmdir|del|chmod|chown|ssh|scp|npm|npx|pnpm|yarn|pip3?|node|python3?|bash|sh|zsh|pwsh|powershell|cmd|iex|Invoke-\w+|git|docker|kubectl|make|eval|exec)\s/;
+const SHELL_ANY = /\|\s*(?:ba|z)?sh\b|\$\(|&&/;
+
+export class Refusal extends Error {}
+
+export const isSameOrInside = (child, parent) => {
+  const [c, p] = process.platform === "linux" ? [child, parent] : [child.toLowerCase(), parent.toLowerCase()];
+  return c === p || c.startsWith(p.endsWith(sep) ? p : p + sep);
+};
+
+// Reads every file of a draft once. The same bytes are hashed, linted and later copied, so nothing can change in between.
+export function readDraft(root, id) {
+  if (!ID.test(id)) throw new Refusal(`"${id}" is not a candidate id`);
+  const dir = join(root, id);
+  let real;
+  try {
+    real = realpathSync(dir);
+  } catch {
+    throw new Refusal(`no draft at drafts/${id}`);
+  }
+  if (!isSameOrInside(real, realpathSync(root)) || real === realpathSync(root)) throw new Refusal("the draft folder resolves outside drafts/");
+  const files = new Map();
+  const walk = (d, depth) => {
+    for (const e of readdirSync(d, { withFileTypes: true })) {
+      const p = join(d, e.name);
+      const st = lstatSync(p);
+      if (st.isSymbolicLink()) throw new Refusal(`${relative(real, p)} is a link`);
+      if (st.isDirectory()) {
+        if (depth >= 3) throw new Refusal("draft folders nest too deep");
+        walk(p, depth + 1);
+      } else if (st.isFile()) {
+        if (st.size > LIMIT.bytes) throw new Refusal(`${relative(real, p)} is over ${LIMIT.bytes} bytes`);
+        files.set(relative(real, p).split(sep).join("/"), readFileSync(p));
+        if (files.size > LIMIT.files) throw new Refusal(`more than ${LIMIT.files} files`);
+      } else throw new Refusal(`${relative(real, p)} is not a plain file`);
+    }
+  };
+  walk(real, 0);
+  return files;
+}
+
+export function hashFiles(files) {
+  const h = createHash("sha256");
+  for (const rel of [...files.keys()].sort()) h.update(`${rel}\0`).update(files.get(rel)).update("\0");
+  return h.digest("hex");
+}
+
+export const copiedFiles = (files) => [...files].filter(([rel]) => !KIT_FILES.has(rel));
+
+export function lintFiles(files, { words = [], salt = "", mined = new Set() } = {}) {
+  const bad = [];
+  const need = (rel) => {
+    if (!files.has(rel)) bad.push(`${rel} is missing`);
+  };
+  need("SKILL.md");
+  need("evals.json");
+  need("meta.json");
+  for (const rel of ["evals.json", "meta.json"]) {
+    if (!files.has(rel)) continue;
+    try {
+      const v = JSON.parse(files.get(rel).toString("utf8"));
+      if (rel === "meta.json" && (!v || typeof v !== "object" || Array.isArray(v))) bad.push("meta.json must be an object");
+      if (rel === "evals.json") {
+        for (const k of ["shouldTrigger", "shouldNotTrigger"]) {
+          if (!Array.isArray(v?.[k]) || v[k].length !== 5 || v[k].some((x) => typeof x !== "string" || !x.trim())) bad.push(`evals.json needs ${k}: 5 prompts`);
+        }
+      }
+    } catch {
+      bad.push(`${rel} is not valid JSON`);
+    }
+  }
+  if (files.has("SKILL.md")) {
+    const { data, body } = parseFrontMatter(files.get("SKILL.md").toString("utf8"));
+    const name = data?.name;
+    const desc = data?.description ?? "";
+    if (typeof name !== "string" || !NAME.test(name) || name.length > LIMITS.name) bad.push("SKILL.md name must be lowercase words joined by hyphens, 64 characters at most");
+    else if (name === "pdz" || name.startsWith("pdz-")) bad.push(`name "${name}" is reserved for the kit's own skills`);
+    if (!desc) bad.push("SKILL.md has no description");
+    if (desc.length > LIMITS.description) bad.push(`description is over ${LIMITS.description} characters`);
+    if (desc && !/not for/i.test(desc)) bad.push('description needs a "Not for" clause');
+    if (body.split("\n").length > LIMITS.bodyLines) bad.push(`SKILL.md body is over ${LIMITS.bodyLines} lines`);
+  }
+  for (const [rel, buf] of files) {
+    if (buf.includes(0)) {
+      bad.push(`${rel} is not text`);
+      continue;
+    }
+    const text = buf.toString("utf8");
+    const md = rel.endsWith(".md");
+    let fence = null;
+    text.split(/\r?\n/).forEach((raw, i) => {
+      const at = `${rel}:${i + 1}`;
+      // The kit's own allow marker must not let a drafted line past the private scan.
+      for (const f of scanText(raw.replaceAll("pdz-private-ok", ""), { words })) bad.push(`${at} ${f.rule}`);
+      const fenceOpen = md && raw.match(/^\s*```+\s*(\w*)/);
+      const inShellFence = fence !== null && SHELL_LANG.test(fence);
+      if (fenceOpen) fence = fence === null ? fenceOpen[1] : null;
+      if (raw.includes(MARK)) return;
+      if (URL_RE.test(raw)) bad.push(`${at} contains a URL`);
+      if (md && !fenceOpen) {
+        const bare = raw.trim().replace(/^(?:[-*+>]|\d+\.)\s+/, "").replace(/^`+/, "");
+        if (inShellFence || SHELL_START.test(bare) || SHELL_ANY.test(raw)) bad.push(`${at} looks like a shell line`);
+        const n = normalizeLine(raw);
+        if (mined.size && n.length >= 25 && mined.has(keyed(salt, n, 10))) bad.push(`${at} is copied from a transcript`);
+      }
+    });
+  }
+  return bad;
+}
