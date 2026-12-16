@@ -1,12 +1,14 @@
 import "./git-env.mjs";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import { checkMessage } from "../scripts/commit-msg.mjs";
 import { scanText } from "../scripts/private-check.mjs";
-import { checkSkills } from "../scripts/skill-check.mjs";
+import { checkSkills, indexRowsWithoutLink } from "../scripts/skill-check.mjs";
 
 // Secrets are assembled at run time so this file never holds one.
 const fake = {
@@ -104,6 +106,42 @@ test("skill-check refuses two owners, no owner, a wrong name, a missing link and
   }
 });
 
+test("skill-check refuses a pattern-index row with no https link", () => {
+  const dir = mkdtempSync(join(tmpdir(), "skills-"));
+  skill(dir, "pdz-a", "Use when reviewing pull requests. Not for merging.", "verdict");
+  mkdirSync(join(dir, "pdz-a", "references"));
+  const table = (row) => `| Problem | Pattern | Source |\n|---|---|---|\n${row}\n`;
+  const write = (row) => writeFileSync(join(dir, "pdz-a", "references", "pattern-index.md"), table(row));
+  write("| slow call | Retry | http://example.org/retry |");
+  assert.match(checkSkills(dir, { verdict: "" }).problems.join("\n"), /pattern-index\.md line 3 has no https link/);
+  write("| slow call | Retry | no link at all |");
+  assert.equal(checkSkills(dir, { verdict: "" }).problems.length, 1);
+  write("| slow call | Retry | https://example.org/retry |");
+  assert.deepEqual(checkSkills(dir, { verdict: "" }).problems, []);
+  write("| see https://example.org/x for retry | Retry | n/a |");
+  assert.match(checkSkills(dir, { verdict: "" }).problems.join("\n"), /line 3 has no https link/);
+  write("| slow call | Retry | https://example.org/retry |");
+  assert.deepEqual(indexRowsWithoutLink("# t\n\nplain text\n"), []);
+});
+
+test("skill-check refuses a description with no \"Not for\" clause, and nothing else", () => {
+  const dir = mkdtempSync(join(tmpdir(), "skills-"));
+  skill(dir, "pdz-a", "Use when reviewing pull requests carefully today.", "verdict");
+  assert.deepEqual(checkSkills(dir, { verdict: "" }).problems, ['pdz-a: description must say what it is "Not for"']);
+});
+
+test("the real-skills test still passes when the repo path has a space", () => {
+  // Runs that test from a copy under a folder with a space; an undecoded %20 makes it throw.
+  const root = join(mkdtempSync(join(tmpdir(), "with space-")), "repo");
+  const here = join(import.meta.dirname, "..");
+  for (const part of ["scripts", "skills", "tests", "docs/specs", ".github/workflows"]) {
+    cpSync(join(here, part), join(root, part), { recursive: true });
+  }
+  const run = spawnSync(process.execPath, ["--test", "--test-name-pattern=every real skill passes", "tests/checks.test.mjs"], { cwd: root, encoding: "utf8", env: { ...process.env, NODE_TEST_CONTEXT: undefined } });
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+  assert.match(run.stdout, /pass 1\b/);
+});
+
 test("pdz-setup's copy of the repo standard matches the spec", async () => {
   const { readFileSync } = await import("node:fs");
   const spec = readFileSync(new URL("../docs/specs/0002-repo-standard.md", import.meta.url), "utf8");
@@ -120,7 +158,7 @@ test("the status workflow in this repo is the copy pdz-setup hands out", () => {
 test("every real skill passes skill-check", async () => {
   const { readFileSync } = await import("node:fs");
   const actions = JSON.parse(readFileSync(new URL("../skills/actions.json", import.meta.url), "utf8"));
-  const { problems, skills } = checkSkills(new URL("../skills", import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1"), actions);
+  const { problems, skills } = checkSkills(fileURLToPath(new URL("../skills", import.meta.url)), actions);
   assert.deepEqual(problems, []);
   assert.ok(skills >= 6);
 });
