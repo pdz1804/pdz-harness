@@ -1,6 +1,7 @@
 import { parseArgs } from "node:util";
 import { EXIT, makeGh, print, runMain } from "./lib/cli.mjs";
 import { repoConfig, repoRoot, trackerOf, userSettings } from "./lib/settings.mjs";
+import { lastVerdict } from "./lib/verdict.mjs";
 
 const MIN = 60_000;
 const MISSING_CHECK_MINUTES = 10;
@@ -19,8 +20,6 @@ const PROBLEM_LINES = [
   /\b\d+ flaky\b/,
 ];
 
-const MARKER = /<!--\s*pdz-verdict:\s*(ready|must-fix|cannot-verify)((?:\s+[\w-]+=[\w.-]+)+)\s*-->/gi;
-
 const PR_FIELDS = "number,state,isDraft,headRefOid,baseRefName,baseRefOid,mergeable,author,url,labels,closingIssuesReferences";
 
 const THREADS_QUERY =
@@ -30,15 +29,6 @@ const flat = (s) => String(s ?? "").replace(/\s+/g, " ").trim();
 const cut = (s, n) => (flat(s).length > n ? `${flat(s).slice(0, n - 1)}…` : flat(s));
 const same = (a, b) => !!a && !!b && String(a).toLowerCase() === String(b).toLowerCase();
 const ms = (t) => (t instanceof Date ? t.getTime() : typeof t === "number" ? t : Date.parse(t));
-
-function lastVerdict(body) {
-  const all = [...String(body ?? "").matchAll(MARKER)];
-  if (!all.length) return null;
-  const m = all[all.length - 1];
-  const attrs = Object.fromEntries([...m[2].matchAll(/([\w-]+)=([\w.-]+)/g)].map((a) => [a[1].toLowerCase(), a[2].toLowerCase()]));
-  if (!/^[0-9a-f]{40}$/.test(attrs.sha ?? "")) return null;
-  return { verdict: m[1].toLowerCase(), sha: attrs.sha, reviewer: attrs.reviewer ?? null };
-}
 
 function patternRe(pattern) {
   try {
