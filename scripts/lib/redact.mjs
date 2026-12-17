@@ -20,23 +20,22 @@ const REFERENCE =
   "(?:process\\.env|import\\.meta\\.env|os\\.environ|os\\.getenv|env|config|cfg|settings|secrets|options|opts|self|this|ctx|vars)" +
   "(?:\\.[A-Za-z_]\\w*|\\[\\s*[\"']?\\w+[\"']?\\s*\\]|\\(\\s*[\"']?\\w+[\"']?\\s*\\))+";
 // Words that follow a keyword in prose, type declarations and settings, and placeholders, are not values.
-const notAValue = (bracket) =>
-  [
-    `(?![\"']?(?:[<{]|${bracket}|\\*{3}))`,
-    `(?![\"'\`]?(?:${VARIABLE}|${REFERENCE})${WHOLE})`,
-    "(?!(?:the|an?|your|see|ask)\\s)",
-    "(?!(?:string|number|boolean|true|false|null|none|undefined|inherit|required|optional|redacted)(?![^\\s,;|)\\]}]))",
-  ].join("");
+const NOT_A_VALUE = [
+  "(?![\"']?(?:[<{\\[]|\\*{3}))",
+  `(?![\"'\`]?(?:${VARIABLE}|${REFERENCE})${WHOLE})`,
+  "(?!(?:the|an?|your|see|ask)\\s)",
+  "(?!(?:string|number|boolean|true|false|null|none|undefined|inherit|required|optional|redacted)(?![^\\s,;|)\\]}]))",
+].join("");
 const KEYWORD =
   "(?<![A-Za-z0-9_-])[A-Za-z0-9_-]*(?:password|passwd|passphrase|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key)[\"'*`]*[ \\t]*:(?!:)=?[* \\t]*";
 const FIRST = "[^\\s\"'*=]";
 const REST = "[^\\s\"']";
 const QUOTED = `"[^"\\r\\n]+"|'[^'\\r\\n]+'`;
-const keywordShape = (bracket, value) => new RegExp(`${KEYWORD}${notAValue(bracket)}(?:${QUOTED}|${value})`, "i");
+const keywordShape = (exempt, value) => new RegExp(`${KEYWORD}${exempt}(?:${QUOTED}|${value})`, "i");
 // Lint blocks a draft with no way to mark it through, so there a plain word counts only when nothing follows it; anything
 // more reads as a sentence. Lint only tests, so each length is capped, or a long run of keywords is scanned once per keyword.
 const KEYWORD_CREDENTIAL = keywordShape(
-  "\\[",
+  NOT_A_VALUE,
   [
     `(?=${REST}{0,256}[0-9@#$%^&+=_~|\\\\/])${FIRST}${REST}{0,256}`,
     `${FIRST}${REST}{0,256}(?=[ \\t]*(?:$|\\|))`,
@@ -44,7 +43,7 @@ const KEYWORD_CREDENTIAL = keywordShape(
   ].join("|"),
 );
 // Redaction takes any word, since dropping one too many from a transcript costs nothing. It spares only its own mark.
-const KEYWORD_ANY = keywordShape("\\[redacted\\]", `${FIRST}${REST}*`);
+const KEYWORD_ANY = keywordShape("(?![\"'`]?\\[redacted\\])", `${FIRST}${REST}*`);
 const ASSIGNMENT = /\b[A-Za-z0-9_]*(?:API_?KEY|TOKEN|SECRET|PASSWORD|PASSWD|PWD)\s*=\s*\S+/i;
 
 // Credential shapes with few false positives, so lint can refuse them outright.
