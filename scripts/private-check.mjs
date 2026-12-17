@@ -45,8 +45,8 @@ export function scanText(text, { words = [], file = "" } = {}) {
     if (line.includes(ALLOW)) return;
     const add = (name, m) => m && found.push({ file, line: i + 1, rule: name, match: mask(m[0]) });
     for (const rule of RULES) add(rule.name, line.match(rule.re));
-    const wide = plain.length ? line.normalize("NFKC") : "";
-    plain.forEach((re, k) => add("private word", line.match(re) ?? wide.match(folded[k])));
+    const wide = plain.length ? line.normalize("NFKC") : line;
+    plain.forEach((re, k) => add("private word", line.match(re) ?? (wide === line ? null : wide.match(folded[k]))));
   });
   return found;
 }

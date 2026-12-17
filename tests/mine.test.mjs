@@ -6,7 +6,8 @@ import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import { execFileSync } from "node:child_process";
 import { DAY_MS } from "../scripts/lib/digest.mjs";
-import { redact } from "../scripts/lib/redact.mjs";
+import { CREDENTIAL_SHAPES, redact } from "../scripts/lib/redact.mjs";
+import { wordPattern } from "../scripts/private-check.mjs";
 import { hashFiles } from "../scripts/lib/draft.mjs";
 import { installDraft, lintDraft, purge, runMine } from "../scripts/mine.mjs";
 
@@ -640,14 +641,15 @@ const keywordCredentials = () => [
   `${"api-key"}: abc123`,
   `${"passwd"}: hunter2`,
   `${"pwd"}=hunter2`,
+  `set ${"password"}: letmein.`,
   `${"password"}:= "hunter2"`,
 ];
 
 test("redact removes keyword credentials", () => {
-  for (const c of keywordCredentials()) assert.equal(/hunter2|abc123|horse|: x$/.test(redact(c)), false, c);
+  for (const c of keywordCredentials()) assert.equal(/hunter2|abc123|horse|letmein|: x$/.test(redact(c)), false, c);
 });
 
-test("lint refuses keyword credentials, and accepts placeholders, types and prose", async () => {
+test("lint refuses keyword credentials, and accepts placeholders, types and ordinary sentences", async () => {
   const id = await mineOnce();
   for (const c of keywordCredentials()) assert.equal(lintBody(id, `${c} pdz-mine-ok`).some((x) => /credential|secret/.test(x)), true, c);
   const fine = [
@@ -663,13 +665,18 @@ test("lint refuses keyword credentials, and accepts placeholders, types and pros
     "Read password::Field in the source.",
     "**Password:** <your password>",
     "password: ****",
+    "**Token:** read it from the settings file",
+    "Use a token: it expires in an hour.",
   ];
   for (const c of fine) assert.deepEqual(lintBody(id, c), [], c);
 });
 
-test("a long run of blank lines does not stall the private-word pattern", () => {
+test("long runs of blank lines or joined words do not stall the new patterns", () => {
   const started = Date.now();
   redact(`project${"\n".repeat(20_000)}x`, ["project bluebird"]);
+  const joined = "a-".repeat(20_000);
+  wordPattern("bluebird", { wrap: true }).test(joined);
+  CREDENTIAL_SHAPES.find(([name]) => name === "keyword credential")[1].test(joined);
   assert.equal(Date.now() - started < 5000, true);
 });
 
@@ -692,6 +699,8 @@ test("lint lets a marked REST route through, and still refuses a real home folde
     `${route} and ${["", "home", "alice"].join("/")}`,
     `${route}/..${["", "home", "alice"].join("/")}`,
     `${route}/home/${"alice"}`,
+    ["C:", "users", "42"].join("/"),
+    ["D:", "users", "{id}"].join("/"),
   ];
   for (const h of homes) assert.equal(lintBody(id, `${h} pdz-mine-ok`).some((x) => /home folder/.test(x)), true, h);
 });

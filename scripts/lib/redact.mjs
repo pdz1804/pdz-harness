@@ -10,7 +10,7 @@ export const HOME_PATHS = [
 
 // A web route such as GET /users/42 reads like a home folder. Only a lowercase root followed by a number or a
 // placeholder counts, so an owner who marks the line cannot let a real folder through with it.
-const REST_ROUTE = /(?<![\w.~-])\/users\/(?![^\s"'`]*\.\.)(?:\d+|:[A-Za-z_]\w*|\{\w+\})(?=$|[\/\s?#),.;:"'`])/g;
+const REST_ROUTE = /(?<![\w.~:-])\/users\/(?![^\s"'`]*\.\.)(?:\d+|:[A-Za-z_]\w*|\{\w+\})(?=$|[\/\s?#),.;:"'`])/g;
 export const dropRoutes = (line) => line.replace(REST_ROUTE, "<route>");
 
 // Words that follow a keyword in prose, type declarations and settings, and placeholders, are not values.
@@ -19,10 +19,15 @@ const NOT_A_VALUE = [
   "(?!(?:the|an?|your|see|ask)\\s)",
   "(?!(?:string|number|boolean|true|false|null|none|undefined|inherit|required|optional|redacted)(?![^\\s,;|)\\]}]))",
 ].join("");
-const KEYWORD_CREDENTIAL = new RegExp(
-  `(?<![A-Za-z0-9_-])[A-Za-z0-9_-]*(?:password|passwd|passphrase|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key)["'*\`]*[ \\t]*:(?!:)=?[* \\t]*${NOT_A_VALUE}(?:"[^"\\r\\n]+"|'[^'\\r\\n]+'|[^\\s"'*=][^\\s"']*)`,
-  "i",
-);
+const KEYWORD =
+  "(?<![A-Za-z0-9_-])[A-Za-z0-9_-]*(?:password|passwd|passphrase|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key)[\"'*`]*[ \\t]*:(?!:)=?[* \\t]*";
+const WORD = "[^\\s\"'*=][^\\s\"']*";
+const QUOTED = `"[^"\\r\\n]+"|'[^'\\r\\n]+'`;
+const keywordShape = (value) => new RegExp(`${KEYWORD}${NOT_A_VALUE}(?:${QUOTED}|${value})`, "i");
+// Lint blocks a draft with no way to mark it through, so a plain word followed by more words reads as a sentence there.
+// Redaction takes any word, since dropping one too many from a transcript costs nothing.
+const KEYWORD_CREDENTIAL = keywordShape(`(?=[^\\s"']*[0-9@#$%^&+=_~|\\\\/])${WORD}|${WORD}(?=[ \\t]*(?:$|\\||(?<=[,;.!?)}\\]])))`);
+const KEYWORD_ANY = keywordShape(WORD);
 const ASSIGNMENT = /\b[A-Za-z0-9_]*(?:API_?KEY|TOKEN|SECRET|PASSWORD|PASSWD|PWD)\s*=\s*\S+/i;
 
 // Credential shapes with few false positives, so lint can refuse them outright.
@@ -45,7 +50,7 @@ const EXTRA = [
   /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*/g,
   /\b(?:\d{1,3}\.){3}\d{1,3}\b/g,
   /\b[A-Z][A-Z0-9_]{2,}\s*=\s*\S+/g,
-  ...[ASSIGNMENT, KEYWORD_CREDENTIAL].map((r) => new RegExp(r.source, `${r.flags}g`)),
+  ...[ASSIGNMENT, KEYWORD_ANY].map((r) => new RegExp(r.source, `${r.flags}g`)),
   /(?<![A-Za-z0-9+/_-])(?=[A-Za-z0-9+/_-]{32,})(?=[A-Za-z0-9+/_-]*\d)(?=[A-Za-z0-9+/_-]*[A-Za-z])[A-Za-z0-9+/_-]{32,}(?![A-Za-z0-9+/_-])/g,
 ];
 
@@ -81,7 +86,11 @@ function redactForm(text, words, form) {
 
 // The second pass reads fullwidth and other compatibility forms as plain ones. It runs second because folding can also
 // glue a mark such as a trademark sign onto a word that the first pass still sees apart.
-export const redact = (text, words = []) => redactForm(redactForm(String(text), words, "NFC"), words, "NFKC");
+export function redact(text, words = []) {
+  const once = redactForm(String(text), words, "NFC");
+  // Most text folds to itself, and then a second pass over every rule would only cost time.
+  return once.normalize("NFKC") === once ? once : redactForm(once, words, "NFKC");
+}
 
 // The fence delimiter is random per run; text that could imitate its start or end is broken up.
 export const escapeFence = (text) => String(text).replaceAll("<<<", "<<\\<").replaceAll(">>>", ">>\\>");

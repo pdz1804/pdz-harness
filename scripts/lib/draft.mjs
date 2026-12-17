@@ -78,7 +78,7 @@ export const copiedFiles = (files) => [...files].filter(([rel]) => !KIT_FILES.ha
 // scanText reads line by line, so a private word broken over lines needs a look at the whole file.
 function wrappedWords(text, words) {
   const lines = [];
-  for (const form of ["NFC", "NFKC"]) {
+  for (const form of text.normalize("NFKC") === text.normalize("NFC") ? ["NFC"] : ["NFC", "NFKC"]) {
     const whole = text.split(/\r\n|\r|\n/).map((l) => stripMarkers(l.normalize(form))).join("\n");
     for (const w of words.filter((x) => x?.trim())) {
       for (const m of whole.matchAll(wordPattern(w.normalize(form), { wrap: true, flags: "giu" }))) {
@@ -141,7 +141,7 @@ export function lintFiles(files, { words = [], salt = "", mined = new Set() } = 
       const raw = stripMarkers(line).normalize("NFC");
       for (const f of scanText(raw, { words })) bad.push(`${at} ${f.rule}`);
       // Fullwidth text is also read as plain text; the Markdown checks below keep the line as written.
-      const forms = [raw, stripMarkers(line.normalize("NFKC"))];
+      const forms = [...new Set([raw, stripMarkers(line.normalize("NFKC"))])];
       for (const [name, re] of CREDENTIAL_SHAPES) if (forms.some((f) => re.test(f))) bad.push(`${at} ${name}`);
       const paths = line.includes(MARK) ? forms.map(dropRoutes) : forms;
       if (paths.some((f) => HOME_PATHS.some((re) => re.test(f)))) bad.push(`${at} home folder`);
