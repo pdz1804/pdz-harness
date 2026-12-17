@@ -636,6 +636,7 @@ test("a plan copied from an earlier plan starts when the copy was committed", ()
 const HEAD = "a".repeat(40);
 const STALE = "b".repeat(40);
 const WHEN = Date.parse("2026-03-04T22:30:00Z");
+const HERE = { nameWithOwner: "made/up" };
 const START = "<!-- pdz-status:start -->";
 const END = "<!-- pdz-status:end -->";
 
@@ -703,6 +704,16 @@ test("status page: titles cannot mention, link, break the table or close the blo
   for (const piece of ["\\|", "\\*not\\*", "\\[a\\]", "\\`code\\`", "&lt;!-- pdz-status:end --&gt;", "&amp; more"]) assert.ok(row.includes(piece), piece);
   const once = spliceStatus("", table, "updated x (UTC)");
   assert.equal(spliceStatus(once.text, table, "updated y (UTC)").changed, false);
+});
+
+test("status page: a sentence that names the markers is text, not the block", () => {
+  const prose = `The table sits between ${START} and ${END} below.`;
+  const first = spliceStatus(prose, "table one", "updated 1 (UTC)");
+  assert.equal(first.text, `${prose}\n\n${first.block}`);
+  const next = spliceStatus(first.text.replaceAll("\n", "\r\n"), "table two", "updated 2 (UTC)");
+  assert.ok(next.text.startsWith(`${prose}\r\n\r\n${START}\nupdated 2`), next.text);
+  assert.ok(!next.text.includes("table one"));
+  assert.equal(spliceStatus(next.text, "table two", "updated 3 (UTC)").changed, false);
 });
 
 test("status page: the time is printed in the configured zone, and an unknown zone is an error", () => {
@@ -781,6 +792,8 @@ function pageGh({ milestones = [{ number: 3, title: "v1.2.0", state: "open", des
       if (line.startsWith("issue list")) return listed;
       if (line.startsWith("issue view")) return [...listed, ...outside].find((i) => i.number === Number(args[2]));
       if (line.startsWith("pr list")) return prs;
+      const one = /^api repos\/[^/]+\/[^/]+\/milestones\/(\d+)$/.exec(line);
+      if (one) return { ...milestones.find((m) => m.number === Number(one[1])) };
       throw new Error(`unexpected: ${line}`);
     },
     graphql(query, vars) {
@@ -817,7 +830,7 @@ const published = (root, gh, argv = ["v1.2.0"], deps = {}) => capture(() => main
 
 test("publish writes the listed tasks in plan order, then nothing until the table changes", async () => {
   await committed({ "v1.2.0": PAGE_PLAN }, async (root) => {
-    const gh = pageGh({ closers: { 12: { number: 31, merged: true } }, prs: [ghPr(33, 11)], reviews: { 33: [{ user: { login: "owner" }, body: vline("must-fix"), submitted_at: "2026-03-01T10:00:00Z" }] } });
+    const gh = pageGh({ closers: { 12: { number: 31, merged: true, repository: HERE } }, prs: [ghPr(33, 11)], reviews: { 33: [{ user: { login: "owner" }, body: vline("must-fix"), submitted_at: "2026-03-01T10:00:00Z" }] } });
     assert.equal((await published(root, gh)).code, 0);
     assert.equal(gh.writes.length, 1);
     assert.equal(gh.milestones[0].description, [
@@ -838,7 +851,7 @@ test("publish writes the listed tasks in plan order, then nothing until the tabl
     assert.match(again.out, /unchanged/);
     assert.equal(gh.writes.length, 1);
 
-    const later = pageGh({ milestones: gh.milestones, closers: { 12: { number: 31, merged: true } }, prs: [ghPr(33, 11)], comments: { 33: [{ user: { login: "owner" }, body: vline(), created_at: "2026-03-02T10:00:00Z" }] } });
+    const later = pageGh({ milestones: gh.milestones, closers: { 12: { number: 31, merged: true, repository: HERE } }, prs: [ghPr(33, 11)], comments: { 33: [{ user: { login: "owner" }, body: vline(), created_at: "2026-03-02T10:00:00Z" }] } });
     await published(root, later, ["v1.2.0"], { now: WHEN + 3_600_000, config: { tracker: "github", timezone: "Asia/Ho_Chi_Minh" } });
     assert.equal(later.writes.length, 1);
     assert.match(later.milestones[0].description, /updated 2026-03-05 06:30 \(UTC\+07:00\)[\s\S]*#33 \| ready to merge/);
@@ -853,6 +866,32 @@ test("publish says merged only when the event that closed the issue is a merged 
       await published(root, gh);
       assert.match(gh.milestones[0].description, /\| #12 \| - \| closed \|/, JSON.stringify(closer));
     }
+  });
+});
+
+test("publish shows no number for a merge that happened in another repository", async () => {
+  await committed({ "v1.2.0": PAGE_PLAN }, async (root) => {
+    const gh = pageGh({ closers: { 12: { number: 31, merged: true, repository: { nameWithOwner: "made/other" } } } });
+    await published(root, gh);
+    assert.match(gh.milestones[0].description, /\| #12 \| - \| merged \|/);
+    assert.ok(gh.calls.some((a) => a[0] === "graphql" && a[1].includes("repository{nameWithOwner}")), "the query asks where the closer lives");
+    const here = pageGh({ closers: { 12: { number: 31, merged: true, repository: { nameWithOwner: "Made/Up" } } } });
+    await published(root, here);
+    assert.match(here.milestones[0].description, /\| #12 \| #31 \| merged \|/);
+  });
+});
+
+test("publish keeps a description edited while it was reading", async () => {
+  await committed({ "v1.2.0": PAGE_PLAN }, async (root) => {
+    const gh = pageGh();
+    const list = gh.json;
+    gh.json = (args) => {
+      // Somebody saves the milestone after publish listed it.
+      if (args[0] === "issue" && args[1] === "list") gh.milestones[0] = { ...gh.milestones[0], description: "Edited meanwhile." };
+      return list(args);
+    };
+    await published(root, gh);
+    assert.ok(gh.milestones[0].description.startsWith(`Edited meanwhile.\n\n${START}\n`), gh.milestones[0].description);
   });
 });
 
@@ -978,7 +1017,7 @@ test("publish names one repository on every call: --repo, then GH_REPO, then the
   await committed({ "v1.2.0": PAGE_PLAN }, async (root) => {
     const cases = [[["--repo", "other/place"], { GH_REPO: "env/repo" }, "other/place"], [[], { GH_REPO: "github.com/env/repo" }, "env/repo"], [[], {}, "made/up"]];
     for (const [flags, env, slug] of cases) {
-      const gh = pageGh({ prs: [ghPr(33, 11, { closingIssuesReferences: [{ number: 11 }] })], closers: { 12: { number: 31, merged: true } } });
+      const gh = pageGh({ prs: [ghPr(33, 11, { closingIssuesReferences: [{ number: 11 }] })], closers: { 12: { number: 31, merged: true, repository: HERE } } });
       await published(root, gh, ["v1.2.0", ...flags], { env });
       const [owner, name] = slug.split("/");
       for (const [first, second, ...rest] of gh.calls) {

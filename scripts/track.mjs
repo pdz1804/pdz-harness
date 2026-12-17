@@ -355,7 +355,8 @@ function headVerdict(pr, trustedReviewers) {
 // An outside fork can name any issue in "Closes", so only a branch of this repository moves a task.
 const countingPr = (prs, number) => prs.filter((p) => p.isCrossRepository === false && p.closing.includes(number)).sort((a, b) => b.number - a.number)[0];
 
-// Pure: every input is already fetched. `issues` maps a number to the issue, `mergedBy` a closed issue to the pull request that merged it.
+// Pure: every input is already fetched. `issues` maps a number to the issue. `mergedBy` holds each closed issue a merge closed,
+// with the pull request's number when it is one of this repository.
 export function statusTable({ rows, issues, prs, mergedBy, trustedReviewers = [] }) {
   const lines = ["| Task | Issue | Pull request | State |", "|---|---|---|---|"];
   for (const { id, title, number } of rows) {
@@ -365,7 +366,7 @@ export function statusTable({ rows, issues, prs, mergedBy, trustedReviewers = []
     let state = "ready";
     if (issue.state === "CLOSED") {
       pr = mergedBy.get(number);
-      state = pr ? "merged" : "closed";
+      state = mergedBy.has(number) ? "merged" : "closed";
     } else if (countingPr(prs, number)) {
       const open = countingPr(prs, number);
       pr = open.number;
@@ -383,13 +384,16 @@ export function statusTable({ rows, issues, prs, mergedBy, trustedReviewers = []
 export function spliceStatus(description, table, stamp) {
   const text = description ?? "";
   const block = `${START}\n${stamp}\n\n${table}\n${END}`;
-  const count = (mark) => text.split(mark).length - 1;
-  if (!count(START) && !count(END)) return { changed: true, block, text: text.trim() ? `${text}\n\n${block}` : block };
-  const from = text.indexOf(START);
-  const to = text.indexOf(END);
-  if (count(START) !== 1 || count(END) !== 1 || to < from) throw new Error(`the milestone description needs exactly one "${START}" before one "${END}": repair it by hand`);
-  const old = text.slice(from + START.length, to).replaceAll("\r\n", "\n").trim().replace(/^updated [^\n]*\n+/, "");
-  return { changed: old !== table, block, text: text.slice(0, from) + block + text.slice(to + END.length) };
+  // A marker is a line of its own: a sentence that names one is ordinary text.
+  const lines = (mark) => [...text.matchAll(new RegExp(`^[ \\t]*${mark}(?=[ \\t]*\\r?$)`, "gm"))];
+  const starts = lines(START);
+  const ends = lines(END);
+  if (!starts.length && !ends.length) return { changed: true, block, text: text.trim() ? `${text}\n\n${block}` : block };
+  if (starts.length !== 1 || ends.length !== 1 || ends[0].index < starts[0].index) throw new Error(`the milestone description needs exactly one "${START}" before one "${END}": repair it by hand`);
+  const from = starts[0].index;
+  const to = ends[0].index + ends[0][0].length;
+  const old = text.slice(from + starts[0][0].length, ends[0].index).replaceAll("\r\n", "\n").trim().replace(/^updated [^\n]*\n+/, "");
+  return { changed: old !== table, block, text: text.slice(0, from) + block + text.slice(to) };
 }
 
 // Read from HEAD, not the folder: an edit nobody committed must not reach a public page.
@@ -427,11 +431,14 @@ const notesOf = (gh, slug, number) => [
 function mergedClosers(gh, slug, numbers) {
   if (!numbers.length) return new Map();
   const [owner, name] = slug.split("/");
-  const fields = numbers.map((n) => `i${n}: issue(number:${n}){timelineItems(last:1,itemTypes:[CLOSED_EVENT]){nodes{... on ClosedEvent{closer{... on PullRequest{number merged}}}}}}`);
+  const fields = numbers.map((n) => `i${n}: issue(number:${n}){timelineItems(last:1,itemTypes:[CLOSED_EVENT]){nodes{... on ClosedEvent{closer{... on PullRequest{number merged repository{nameWithOwner}}}}}}}`);
   const repo = gh.graphql(`query($owner:String!,$name:String!){repository(owner:$owner,name:$name){${fields.join(" ")}}}`, { owner, name }).repository;
   return new Map(numbers.flatMap((n) => {
     const closer = repo[`i${n}`].timelineItems.nodes[0]?.closer;
-    return closer?.merged ? [[n, closer.number]] : [];
+    if (!closer?.merged) return [];
+    // Another repository's pull request number would read, and link, as one of ours.
+    const here = closer.repository?.nameWithOwner?.toLowerCase() === slug.toLowerCase();
+    return [[n, here ? closer.number : undefined]];
   }));
 }
 
@@ -490,12 +497,16 @@ export function publish({ gh, slug, version, root, config, words = [], dryRun = 
     if (leaks.length) return { status: "blocked", title: "nothing was published: the plan holds private data", reasons: leaks };
     const next = spliceStatus(m.description, table, stamp);
     if (dryRun) lines.push(`${m.title}: ${next.changed ? "would write" : "unchanged, would not write"}`, ...next.block.split("\n"));
-    else if (next.changed) {
-      writes.push(["api", "--method", "PATCH", `repos/${slug}/milestones/${m.number}`, "-f", `description=${next.text}`]);
-      lines.push(`${m.title}: written`);
-    } else lines.push(`${m.title}: unchanged`);
+    else if (next.changed) writes.push({ m, table });
+    else lines.push(`${m.title}: unchanged`);
   }
-  for (const args of writes) gh.text(args);
+  for (const { m, table } of writes) {
+    // Reading GitHub takes a while and the whole description is replaced, so it is read again right before the write.
+    const path = `repos/${slug}/milestones/${m.number}`;
+    const fresh = spliceStatus(gh.json(["api", path]).description, table, stamp);
+    if (fresh.changed) gh.text(["api", "--method", "PATCH", path, "-f", `description=${fresh.text}`]);
+    lines.push(`${m.title}: ${fresh.changed ? "written" : "unchanged"}`);
+  }
   return { status: "ok", title: wanted.length ? `${dryRun ? "dry run, " : ""}${wanted.length} milestone(s) looked at` : "no open release milestone", lines };
 }
 
