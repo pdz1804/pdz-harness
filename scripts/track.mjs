@@ -6,6 +6,8 @@ import { EXIT, makeGh, print, run, runMain } from "./lib/cli.mjs";
 import { parseFrontMatter } from "./lib/frontmatter.mjs";
 import { deriveFiles, filesCheck, filesMove, filesRelease, filesStatus, planStart, readGit } from "./lib/files-tracker.mjs";
 import { repoConfig, repoRoot, trackerOf, userSettings } from "./lib/settings.mjs";
+import { lastVerdict } from "./lib/verdict.mjs";
+import { parseJsonStream } from "./merge-gate.mjs";
 import { scanText } from "./private-check.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -132,9 +134,9 @@ function refusePrivate(texts, words) {
 }
 
 // A list cut off at the limit would make a second copy of whatever fell outside it, so it is refused.
-export function listIssues(gh, release, fields = "number,title,state,body,labels,milestone,createdAt") {
+export function listIssues(gh, release, fields = "number,title,state,body,labels,milestone,createdAt", repo) {
   const limit = release ? LIMIT : ALL;
-  const found = gh.json(["issue", "list", "--state", "all", "--limit", String(limit), "--json", fields, ...(release ? ["--milestone", release] : [])]) ?? [];
+  const found = gh.json(["issue", "list", "--state", "all", "--limit", String(limit), "--json", fields, ...(release ? ["--milestone", release] : []), ...(repo ? ["--repo", repo] : [])]) ?? [];
   if (found.length >= limit) throw new Error(`more than ${limit - 1} issues${release ? ` in ${release}` : ""}: the list is incomplete, so nothing was done`);
   return found;
 }
@@ -307,6 +309,214 @@ export function release({ gh, version, close = false }) {
   return { status: "ok", title: `${version} is closed` };
 }
 
+// The status page. It is written by a machine for anyone to read, so it carries no text an outsider can set:
+// ids and titles come from the committed plan, and every other cell is a number or one of a fixed set of states.
+const START = "<!-- pdz-status:start -->";
+const END = "<!-- pdz-status:end -->";
+const OPEN_PR_LIMIT = 500;
+const NESTED_LIMIT = 100;
+const VERDICT_STATE = { ready: "ready to merge", "must-fix": "must fix", "cannot-verify": "must fix" };
+
+// A zero-width space keeps "@name" from mentioning anybody and "#1" from linking; an entity would not, since GitHub reads it back first.
+const escapeCell = (text) => String(text)
+  .replaceAll("\\|", "|")
+  .replace(/\s+/g, " ")
+  .replace(/[\\`*_[\]~|$]/g, "\\$&")
+  .replaceAll("&", "&amp;")
+  .replaceAll("<", "&lt;")
+  .replaceAll(">", "&gt;")
+  .replace(/[@#]/g, "$&​");
+
+export function timeLine(now, zone) {
+  if (zone !== undefined && (typeof zone !== "string" || !zone || /^[+-]/.test(zone))) throw new Error(`.pdz/config.json: "timezone" must be an IANA name such as "Europe/Paris", not ${JSON.stringify(zone)}`);
+  let format;
+  try {
+    format = new Intl.DateTimeFormat("en-US", { timeZone: zone ?? "UTC", hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
+  } catch {
+    throw new Error(`.pdz/config.json: unknown timezone ${JSON.stringify(zone)}`);
+  }
+  const p = Object.fromEntries(format.formatToParts(now).map((x) => [x.type, x.value]));
+  const stamp = `updated ${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute}`;
+  if (zone === undefined) return `${stamp} (UTC)`;
+  const offset = Math.round((Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute) - Math.floor(now / 60_000) * 60_000) / 60_000);
+  const two = (n) => String(n).padStart(2, "0");
+  return `${stamp} (UTC${offset < 0 ? "-" : "+"}${two(Math.floor(Math.abs(offset) / 60))}:${two(Math.abs(offset) % 60)})`;
+}
+
+// The newest verdict on the head commit wins; one for an older commit says nothing about this one.
+function headVerdict(pr, trustedReviewers) {
+  const trusted = [pr.author, ...trustedReviewers].filter(Boolean).map((t) => t.toLowerCase());
+  return pr.notes
+    .map((n) => ({ ...n, found: lastVerdict(n.body) }))
+    .filter((n) => n.found?.reviewer === "agent" && n.found.sha === pr.sha.toLowerCase() && trusted.includes(String(n.author).toLowerCase()))
+    .sort((a, b) => Date.parse(b.at) - Date.parse(a.at))[0]?.found.verdict;
+}
+
+// An outside fork can name any issue in "Closes", so only a branch of this repository moves a task.
+const countingPr = (prs, number) => prs.filter((p) => p.isCrossRepository === false && p.closing.includes(number)).sort((a, b) => b.number - a.number)[0];
+
+// Pure: every input is already fetched. `issues` maps a number to the issue. `mergedBy` holds each closed issue a merge closed,
+// with the pull request's number when it is one of this repository.
+export function statusTable({ rows, issues, prs, mergedBy, trustedReviewers = [] }) {
+  const lines = ["| Task | Issue | Pull request | State |", "|---|---|---|---|"];
+  for (const { id, title, number } of rows) {
+    const issue = issues.get(number);
+    const labels = names(issue);
+    let pr;
+    let state = "ready";
+    if (issue.state === "CLOSED") {
+      pr = mergedBy.get(number);
+      state = mergedBy.has(number) ? "merged" : "closed";
+    } else if (countingPr(prs, number)) {
+      const open = countingPr(prs, number);
+      pr = open.number;
+      state = VERDICT_STATE[headVerdict(open, trustedReviewers)] ?? "waiting for review";
+    } else if (labels.includes("status:blocked") || dependsOn(issue).some((n) => issues.get(n)?.state !== "CLOSED")) state = "blocked";
+    else if (labels.includes("status:needs-detail")) state = "needs detail";
+    else if (labels.includes("status:in-progress")) state = "in progress";
+    else if (labels.includes("human-only")) state = "human";
+    lines.push(`| ${escapeCell(`${id} ${title}`)} | #${number} | ${pr ? `#${pr}` : "-"} | ${state} |`);
+  }
+  return lines.join("\n");
+}
+
+// Puts the table between the markers and leaves the rest of the description alone.
+export function spliceStatus(description, table, stamp) {
+  const text = description ?? "";
+  const block = `${START}\n${stamp}\n\n${table}\n${END}`;
+  // A marker is a line of its own: a sentence that names one is ordinary text.
+  const lines = (mark) => [...text.matchAll(new RegExp(`^[ \\t]*${mark}(?=[ \\t]*\\r?$)`, "gm"))];
+  const starts = lines(START);
+  const ends = lines(END);
+  if (!starts.length && !ends.length) return { changed: true, block, text: text.trim() ? `${text}\n\n${block}` : block };
+  if (starts.length !== 1 || ends.length !== 1 || ends[0].index < starts[0].index) throw new Error(`the milestone description needs exactly one "${START}" before one "${END}": repair it by hand`);
+  const from = starts[0].index;
+  const to = ends[0].index + ends[0][0].length;
+  const old = text.slice(from + starts[0][0].length, ends[0].index).replaceAll("\r\n", "\n").trim().replace(/^updated [^\n]*\n+/, "");
+  return { changed: old !== table, block, text: text.slice(0, from) + block + text.slice(to) };
+}
+
+// Read from HEAD, not the folder: an edit nobody committed must not reach a public page.
+export function committedPlan(root, version) {
+  const path = `plans/${version}/plan.md`;
+  const listed = run("git", ["ls-tree", "--name-only", "HEAD", "--", path], { cwd: root });
+  if (listed.code !== 0) throw new Error(`cannot read the committed plans: ${listed.err.trim()}`);
+  if (!listed.out.trim()) return null;
+  const shown = run("git", ["show", `HEAD:${path}`], { cwd: root });
+  if (shown.code !== 0) throw new Error(`cannot read the committed ${path}: ${shown.err.trim()}`);
+  return shown.out;
+}
+
+const allPages = (gh, path) => parseJsonStream(gh.text(["api", "--paginate", path])).flat();
+
+function openPrsFor(gh, slug) {
+  const found = gh.json(["pr", "list", "--repo", slug, "--state", "open", "--limit", String(OPEN_PR_LIMIT), "--json", "number,headRefOid,isCrossRepository,author,closingIssuesReferences"]) ?? [];
+  if (found.length >= OPEN_PR_LIMIT) throw new Error(`more than ${OPEN_PR_LIMIT - 1} open pull requests: the list is incomplete, so nothing was written`);
+  return found.map((p) => {
+    const refs = p.closingIssuesReferences ?? [];
+    if (refs.length >= NESTED_LIMIT) throw new Error(`pull request #${p.number} closes ${NESTED_LIMIT} or more issues: the list is incomplete, so nothing was written`);
+    // A pull request can also close an issue of another repository that happens to have the same number.
+    const here = refs.filter((r) => !r.repository || `${r.repository.owner.login}/${r.repository.name}`.toLowerCase() === slug.toLowerCase());
+    return { number: p.number, sha: p.headRefOid, isCrossRepository: p.isCrossRepository, author: p.author?.login, closing: here.map((r) => r.number) };
+  });
+}
+
+// Comments and review bodies both carry verdicts; both are read to the last page.
+const notesOf = (gh, slug, number) => [
+  ...allPages(gh, `repos/${slug}/issues/${number}/comments?per_page=100`).map((c) => ({ author: c.user?.login, body: c.body, at: c.created_at })),
+  ...allPages(gh, `repos/${slug}/pulls/${number}/reviews?per_page=100`).map((r) => ({ author: r.user?.login, body: r.body, at: r.submitted_at })),
+];
+
+// Only the close event tells a merge from a hand close: a linked pull request may have merged without closing anything.
+function mergedClosers(gh, slug, numbers) {
+  if (!numbers.length) return new Map();
+  const [owner, name] = slug.split("/");
+  const fields = numbers.map((n) => `i${n}: issue(number:${n}){timelineItems(last:1,itemTypes:[CLOSED_EVENT]){nodes{... on ClosedEvent{closer{... on PullRequest{number merged repository{nameWithOwner}}}}}}}`);
+  const repo = gh.graphql(`query($owner:String!,$name:String!){repository(owner:$owner,name:$name){${fields.join(" ")}}}`, { owner, name }).repository;
+  return new Map(numbers.flatMap((n) => {
+    const closer = repo[`i${n}`].timelineItems.nodes[0]?.closer;
+    if (!closer?.merged) return [];
+    // Another repository's pull request number would read, and link, as one of ours.
+    const here = closer.repository?.nameWithOwner?.toLowerCase() === slug.toLowerCase();
+    return [[n, here ? closer.number : undefined]];
+  }));
+}
+
+function releaseTable({ gh, slug, plan, prs, trustedReviewers }) {
+  const listed = listIssues(gh, plan.release, "number,state,body,labels", slug);
+  const issues = new Map(listed.map((i) => [i.number, i]));
+  const byTask = new Map(listed.flatMap((i) => {
+    const found = MARKER.exec(i.body ?? "");
+    return found?.[1] === plan.release ? [[found[2], i.number]] : [];
+  }));
+  const rows = [...plan.tasks]
+    .sort((a, b) => a.line - b.line)
+    .map((t) => ({ id: t.id, title: t.title, number: t.issue || byTask.get(t.id) }))
+    .filter((r) => r.number);
+  // A task or a blocker may have moved to another release: it is read on its own, not guessed.
+  const read = (n) => {
+    if (!issues.has(n)) issues.set(n, gh.json(["issue", "view", String(n), "--repo", slug, "--json", "number,state,body,labels"]));
+    return issues.get(n);
+  };
+  for (const r of rows) {
+    const issue = read(r.number);
+    if (issue.state === "OPEN") dependsOn(issue).forEach(read);
+  }
+  const mergedBy = mergedClosers(gh, slug, rows.map((r) => r.number).filter((n) => issues.get(n).state === "CLOSED"));
+  const counted = new Set(rows.filter((r) => issues.get(r.number).state === "OPEN").map((r) => countingPr(prs, r.number)).filter(Boolean));
+  for (const pr of counted) pr.notes ??= notesOf(gh, slug, pr.number);
+  return { rows, table: statusTable({ rows, issues, prs, mergedBy, trustedReviewers }) };
+}
+
+export function publish({ gh, slug, version, root, config, words = [], dryRun = false, now = Date.now() }) {
+  if (version !== undefined && !RELEASE.test(version)) throw new Error("give the release as vX.Y.Z");
+  const stamp = timeLine(now, config?.timezone);
+  let text;
+  if (version) {
+    text = committedPlan(root, version);
+    if (text === null) return { status: "blocked", title: `nothing was published for ${version}`, reasons: [`plans/${version}/plan.md is not committed on the checked-out branch`] };
+  }
+  const milestones = allPages(gh, `repos/${slug}/milestones?state=${version ? "all" : "open"}&per_page=100`);
+  const wanted = milestones.filter((m) => (version ? m.title === version : m.state === "open" && RELEASE.test(m.title)));
+  if (version && !wanted.length) return { status: "blocked", title: `no milestone ${version}`, reasons: ["nothing is tracked under this release: run track sync on its plan"] };
+  const lines = [];
+  // Every release is built and checked before the first write, so a refusal really means nothing changed.
+  const writes = [];
+  let prs;
+  for (const m of wanted) {
+    const source = version ? text : committedPlan(root, m.title);
+    if (source === null) {
+      lines.push(`${m.title}: skipped, its plan is not on the checked-out branch`);
+      continue;
+    }
+    const plan = parsePlan(source);
+    if (plan.release !== m.title) throw new Error(`plans/${m.title}/plan.md says release: ${plan.release}`);
+    prs ??= openPrsFor(gh, slug);
+    const { rows, table } = releaseTable({ gh, slug, plan, prs, trustedReviewers: config?.trustedReviewers ?? [] });
+    const leaks = refusePrivate(rows.map((r) => ({ where: `task ${r.id}`, text: r.title })), words);
+    if (leaks.length) return { status: "blocked", title: "nothing was published: the plan holds private data", reasons: leaks };
+    const next = spliceStatus(m.description, table, stamp);
+    if (dryRun) lines.push(`${m.title}: ${next.changed ? "would write" : "unchanged, would not write"}`, ...next.block.split("\n"));
+    else if (next.changed) writes.push({ m, table });
+    else lines.push(`${m.title}: unchanged`);
+  }
+  for (const { m, table } of writes) {
+    // Reading GitHub takes a while and the whole description is replaced, so it is read again right before the write.
+    const path = `repos/${slug}/milestones/${m.number}`;
+    const fresh = spliceStatus(gh.json(["api", path]).description, table, stamp);
+    if (fresh.changed) gh.text(["api", "--method", "PATCH", path, "-f", `description=${fresh.text}`]);
+    lines.push(`${m.title}: ${fresh.changed ? "written" : "unchanged"}`);
+  }
+  return { status: "ok", title: wanted.length ? `${dryRun ? "dry run, " : ""}${wanted.length} milestone(s) looked at` : "no open release milestone", lines };
+}
+
+// gh repo view ignores GH_REPO while other gh commands follow it, so the repository is settled once and named on every call.
+function publishSlug(gh, given) {
+  const slug = given ? given.replace(/^(https:\/\/)?github\.com\//, "") : slugOf(gh);
+  if (!/^[\w.-]+\/[\w.-]+$/.test(slug)) throw new Error(`the repository must be owner/name, not "${given}"`);
+  return slug;
+}
+
 // Without a release the one plan that is in progress is meant; two would be a guess.
 export function planFile(root, release) {
   if (release) {
@@ -321,7 +531,7 @@ export function planFile(root, release) {
   return open[0];
 }
 
-const FILES_REFUSED = ["labels", "sync", "board"];
+const FILES_REFUSED = ["labels", "sync", "board", "publish"];
 
 // Files mode: the plan holds todo and done, and everything else is read from git and gh.
 function filesCommand({ cmd, values, positionals, root, gh, deps }) {
@@ -344,8 +554,9 @@ export async function main(argv, deps = {}) {
   const { values, positionals } = parseArgs({
     args: rest,
     allowPositionals: true,
-    options: { release: { type: "string" }, note: { type: "string" }, close: { type: "boolean" }, "dry-run": { type: "boolean" }, title: { type: "string" }, json: { type: "boolean" } },
+    options: { release: { type: "string" }, note: { type: "string" }, close: { type: "boolean" }, "dry-run": { type: "boolean" }, title: { type: "string" }, json: { type: "boolean" }, repo: { type: "string" } },
   });
+  if (values.repo !== undefined && cmd !== "publish") throw new Error("--repo is only for track publish");
   const gh = deps.gh ?? makeGh();
   const root = deps.root ?? repoRoot();
   const words = deps.words ?? userSettings().privateWords ?? [];
@@ -366,6 +577,11 @@ export async function main(argv, deps = {}) {
     result = sync({ gh, planText: readFileSync(full, "utf8"), planPath: file.replaceAll("\\", "/"), words, dryRun: values["dry-run"] });
     if (result.text) writeFileSync(full, result.text);
     delete result.text;
+  } else if (cmd === "publish") {
+    if (positionals.length > 1) throw new Error("usage: track publish [vX.Y.Z] [--dry-run] [--repo owner/name]");
+    const slug = publishSlug(gh, values.repo ?? (deps.env ?? process.env).GH_REPO);
+    const config = deps.config === undefined ? repoConfig(root) : deps.config;
+    result = publish({ gh, slug, root, config, words, version: positionals[0] ?? values.release, dryRun: values["dry-run"], now: deps.now });
   } else if (cmd === "status") result = status({ gh, release: values.release });
   else if (cmd === "move") {
     const [number, to] = positionals;
@@ -376,7 +592,7 @@ export async function main(argv, deps = {}) {
   else if (cmd === "board") {
     const { board } = await import("./lib/board.mjs");
     result = board({ gh, title: values.title, root, config: repoConfig(root) });
-  } else throw new Error("usage: track <labels|sync|status|move|check|release|board>");
+  } else throw new Error("usage: track <labels|sync|status|move|check|release|board|publish>");
   print(result, values.json);
   return result.status === "ok" ? EXIT.OK : EXIT.BLOCKED;
 }
