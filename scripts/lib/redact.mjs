@@ -42,8 +42,10 @@ const KEYWORD_CREDENTIAL = keywordShape(
     `${FIRST}${REST}{256}`,
   ].join("|"),
 );
-// Redaction takes any word, since dropping one too many from a transcript costs nothing. It spares only its own mark.
-const KEYWORD_ANY = keywordShape("(?![\"'`]?\\[redacted\\])", `${FIRST}${REST}*`);
+// Redaction takes everything up to a space, since dropping too much from a transcript costs nothing. It spares only a value
+// that is its own mark and nothing else: an earlier rule may have removed just the start of one.
+const MARK_ONLY = "(?!(?:\"\\[redacted\\]\"|'\\[redacted\\]'|`?\\[redacted\\]`?)[.,;)\\]}]*(?:\\s|$))";
+const KEYWORD_ANY = keywordShape(MARK_ONLY, `${FIRST}\\S*`);
 const ASSIGNMENT = /\b[A-Za-z0-9_]*(?:API_?KEY|TOKEN|SECRET|PASSWORD|PASSWD|PWD)\s*=\s*\S+/i;
 
 // Credential shapes with few false positives, so lint can refuse them outright.
@@ -70,7 +72,13 @@ const EXTRA = [
 ];
 
 // These take the word after a keyword. They run after the private words, or half of a two-word name would be left behind.
-const VALUES = [/\b[A-Z][A-Z0-9_]{2,}\s*=\s*\S+/g, ...[ASSIGNMENT, KEYWORD_ANY].map((r) => new RegExp(r.source, `${r.flags}g`))];
+// An earlier rule may already have replaced the variable name, and a quoted value can hold spaces.
+const SET_TO = "\\s*=\\s*(?=\\S)(?:\"[^\"\\r\\n]*\"|'[^'\\r\\n]*')?\\S*";
+const VALUES = [
+  new RegExp(`(?:\\b[A-Z][A-Z0-9_]{2,}|\\[(?:private|redacted)\\])${SET_TO}`, "g"),
+  new RegExp(`\\b[A-Za-z0-9_]*(?:API_?KEY|TOKEN|SECRET|PASSWORD|PASSWD|PWD)${SET_TO}`, "gi"),
+  new RegExp(KEYWORD_ANY.source, `${KEYWORD_ANY.flags}g`),
+];
 
 // A rule matches only the start of a path or address; the tail goes too, or half of it would stay.
 const TAIL = "[^\\s\"'`<>]*";

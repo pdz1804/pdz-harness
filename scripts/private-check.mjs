@@ -14,7 +14,7 @@ export const RULES = [
   { name: "macOS or Linux home folder", re: /(?<![\w.~-])\/(Users|home)\/(?!<|\{|\$|runner\b|user\b|you\b|me\b)[a-z][\w.-]*/ },
   { name: "drive path", re: /(?<![\w/])[D-Z]:[\\/](?![\\/])[A-Za-z]/ },
   // Starting only where the run starts finds the same addresses, and does not rescan a long joined word from every hyphen.
-  { name: "email address", re: /(?<![\w.+-])[\w.+-]+@(?!(?:users\.)?noreply\.github\.com\b|example\.(?:com|org|net)\b)[\w-]+(\.[\w-]+)*\.[a-z]{2,}\b/i },
+  { name: "email address", re: /(?<![\w.+-])(?=[.+-]*\w)[\w.+-]+@(?!(?:users\.)?noreply\.github\.com\b|example\.(?:com|org|net)\b)[\w-]+(\.[\w-]+)*\.[a-z]{2,}\b/i },
   { name: "private chat or artifact link", re: /\bclaude\.ai\/(artifact|chat|share|code)\//i },
 ];
 
