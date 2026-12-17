@@ -17,15 +17,36 @@ export const RULES = [
   { name: "private chat or artifact link", re: /\bclaude\.ai\/(artifact|chat|share|code)\//i },
 ];
 
+const INVISIBLE = "\\p{Default_Ignorable_Code_Point}";
+// A wrapped line may hyphenate a word, and a quote or a code comment repeats its mark on the next line.
+const WRAP = "(?:-?[ \\t]*\\r?\\n[ \\t]*(?:(?:>|//|#|\\*)[ \\t]*)*)";
+
+// A private word as a pattern that still matches with invisible characters inside it and, when asked, across line breaks.
+// The characters are skipped rather than deleted from the text, since deleting one can glue a word to its neighbour.
+export function wordPattern(word, { wrap = false, flags = "iu" } = {}) {
+  const gap = wrap ? `[${INVISIBLE}]*(?:${WRAP}[${INVISIBLE}]*)?` : `[${INVISIBLE}]*`;
+  // Each repeat must start with something the run before it cannot hold, or a run of blank lines backtracks without end.
+  const space = wrap ? `[\\s${INVISIBLE}]+(?:(?:>|//|#|\\*)+[\\s${INVISIBLE}]+)*` : `[\\s${INVISIBLE}]+`;
+  const body = word
+    .trim()
+    .split(/\s+/)
+    .map((part) => [...part].map(escape).join(gap))
+    .join(space);
+  return new RegExp(`(?<![\\p{L}\\p{N}_])${body}(?![\\p{L}\\p{N}_])`, flags);
+}
+
 export function scanText(text, { words = [], file = "" } = {}) {
   const found = [];
-  const wordRes = words.filter(Boolean).map((w) => ({ name: "private word", re: new RegExp(`(?<![\\p{L}\\p{N}_])${escape(w)}(?![\\p{L}\\p{N}_])`, "iu") }));
+  const wanted = words.filter((w) => w?.trim());
+  // Fullwidth and other compatibility forms read as the plain word. Both readings are tried, since folding can also hide one.
+  const plain = wanted.map((w) => wordPattern(w));
+  const folded = wanted.map((w) => wordPattern(w.normalize("NFKC")));
   text.split(/\r?\n/).forEach((line, i) => {
     if (line.includes(ALLOW)) return;
-    for (const rule of [...RULES, ...wordRes]) {
-      const m = line.match(rule.re);
-      if (m) found.push({ file, line: i + 1, rule: rule.name, match: mask(m[0]) });
-    }
+    const add = (name, m) => m && found.push({ file, line: i + 1, rule: name, match: mask(m[0]) });
+    for (const rule of RULES) add(rule.name, line.match(rule.re));
+    const wide = plain.length ? line.normalize("NFKC") : "";
+    plain.forEach((re, k) => add("private word", line.match(re) ?? wide.match(folded[k])));
   });
   return found;
 }

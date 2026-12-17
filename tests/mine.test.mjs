@@ -661,8 +661,16 @@ test("lint refuses keyword credentials, and accepts placeholders, types and pros
     "Token: the one from the settings page.",
     "Count the tokens: 500 is plenty.",
     "Read password::Field in the source.",
+    "**Password:** <your password>",
+    "password: ****",
   ];
   for (const c of fine) assert.deepEqual(lintBody(id, c), [], c);
+});
+
+test("a long run of blank lines does not stall the private-word pattern", () => {
+  const started = Date.now();
+  redact(`project${"\n".repeat(20_000)}x`, ["project bluebird"]);
+  assert.equal(Date.now() - started < 5000, true);
 });
 
 test("lint lets a marked REST route through, and still refuses a real home folder", async () => {
@@ -683,6 +691,7 @@ test("lint lets a marked REST route through, and still refuses a real home folde
     `${route} from ${["", "c", "users", "alice"].join("/")}`,
     `${route} and ${["", "home", "alice"].join("/")}`,
     `${route}/..${["", "home", "alice"].join("/")}`,
+    `${route}/home/${"alice"}`,
   ];
   for (const h of homes) assert.equal(lintBody(id, `${h} pdz-mine-ok`).some((x) => /home folder/.test(x)), true, h);
 });
