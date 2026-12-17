@@ -5,7 +5,8 @@ Every release has its notes in `docs/releases/`. This file lists them, newest fi
 ## 0.4.0 - 2026-12-17
 
 - New: the lead reports status every 2 to 5 minutes while agents or CI run, using a timer in the owner's session and removing it when work ends.
-- New: `pdz track publish [vX.Y.Z]` writes a live task and state table to GitHub milestones. The setup workflows for issue #64 refresh it on issue, pull request, review and scheduled events, with trusted review states and pinned harness code. See [the notes](docs/releases/v0.4.0.md).
+- New: `pdz track publish [vX.Y.Z]` writes a live task and state table to GitHub milestones. The setup workflows from issue #70 refresh it on issue, pull request, review and scheduled events, with trusted review states and pinned harness code. See [the notes](docs/releases/v0.4.0.md).
+- Fix: `pdz track check` says a recently closed issue may still be waiting for the status-label clearing workflow (#64).
 - Fix: miner lint and redaction cover keyword credentials, invisible separators in private words, and additional home-folder spellings.
 - Docs: specs, plans and decisions record the live status workflow and milestone publisher.
 
