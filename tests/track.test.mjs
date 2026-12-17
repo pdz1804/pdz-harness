@@ -866,6 +866,30 @@ test("publish ignores a fork and a pull request that closes the same number else
   });
 });
 
+test("publish never takes text from an issue or pull request title", async () => {
+  await committed({ "v1.2.0": PAGE_PLAN }, async (root) => {
+    const title = `@intruder [x](y) ${END}`;
+    const gh = pageGh({ issues: [issueOf(11, { title }), issueOf(12, { title }), issueOf(14, { title })], prs: [ghPr(33, 11, { title })] });
+    await published(root, gh);
+    assert.match(gh.milestones[0].description, /\| #11 \| #33 \|/);
+    assert.doesNotMatch(gh.milestones[0].description, /intruder/);
+  });
+});
+
+test("publish writes no release when a later one is refused", async () => {
+  const at = (number, title) => ({ number, title, state: "open", description: "" });
+  const second = PAGE_PLAN.replaceAll("v1.2.0", "v1.3.0").replace("comes first", "secret word");
+  for (const [plan, expected] of [[second, /private data/], [PAGE_PLAN, /says release/]]) {
+    await committed({ "v1.2.0": PAGE_PLAN, "v1.3.0": plan }, async (root) => {
+      const gh = pageGh({ milestones: [at(3, "v1.2.0"), at(4, "v1.3.0")] });
+      const run = () => published(root, gh, [], { words: ["secret word"] });
+      if (plan === PAGE_PLAN) await assert.rejects(run, expected);
+      else assert.match((await run()).out, expected);
+      assert.equal(gh.writes.length, 0);
+    });
+  }
+});
+
 test("publish --dry-run prints the block and writes nothing", async () => {
   await committed({ "v1.2.0": PAGE_PLAN }, async (root) => {
     const gh = pageGh();

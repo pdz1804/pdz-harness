@@ -473,6 +473,8 @@ export function publish({ gh, slug, version, root, config, words = [], dryRun = 
   const wanted = milestones.filter((m) => (version ? m.title === version : m.state === "open" && RELEASE.test(m.title)));
   if (version && !wanted.length) return { status: "blocked", title: `no milestone ${version}`, reasons: ["nothing is tracked under this release: run track sync on its plan"] };
   const lines = [];
+  // Every release is built and checked before the first write, so a refusal really means nothing changed.
+  const writes = [];
   let prs;
   for (const m of wanted) {
     const source = version ? text : committedPlan(root, m.title);
@@ -489,10 +491,11 @@ export function publish({ gh, slug, version, root, config, words = [], dryRun = 
     const next = spliceStatus(m.description, table, stamp);
     if (dryRun) lines.push(`${m.title}: ${next.changed ? "would write" : "unchanged, would not write"}`, ...next.block.split("\n"));
     else if (next.changed) {
-      gh.text(["api", "--method", "PATCH", `repos/${slug}/milestones/${m.number}`, "-f", `description=${next.text}`]);
+      writes.push(["api", "--method", "PATCH", `repos/${slug}/milestones/${m.number}`, "-f", `description=${next.text}`]);
       lines.push(`${m.title}: written`);
     } else lines.push(`${m.title}: unchanged`);
   }
+  for (const args of writes) gh.text(args);
   return { status: "ok", title: wanted.length ? `${dryRun ? "dry run, " : ""}${wanted.length} milestone(s) looked at` : "no open release milestone", lines };
 }
 
