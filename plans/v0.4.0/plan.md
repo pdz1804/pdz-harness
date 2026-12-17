@@ -1,6 +1,6 @@
 ---
 title: v0.4.0, live status while work runs, and miner lint hardening
-status: ready
+status: done
 release: v0.4.0
 created: 2026-12-16
 updated: 2026-12-17
