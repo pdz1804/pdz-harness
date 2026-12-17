@@ -28,6 +28,8 @@ Work is tracked in files by default, in the plan and in git, and in GitHub issue
 
 That makes 15 skills. Three agents come with them: `pdz-lead`, `pdz-worker` and `pdz-reviewer`.
 
+While agents or CI run, `pdz-leading` reports a short status every 2 to 5 minutes in the owner's session. In GitHub mode, `pdz track publish [vX.Y.Z]` writes the live task table to the milestone, and the setup workflow refreshes it on issue, pull request and review events.
+
 The scripts behind them:
 
 | Command | Says yes only when |
@@ -38,7 +40,7 @@ The scripts behind them:
 | `post-review` | every line comment lands on a changed line |
 | `skill-check` | skill names, sizes and links are right, and each action has exactly one owner |
 | `private-check` | no secret, home folder, private link or private word is in the files |
-| `track` | in `files` mode, a task's state matches git and a release has no task left; in `github` mode, a plan becomes issues once, a taken task is not taken twice, and a release has no open task |
+| `track` | in `files` mode, a task's state matches git and a release has no task left; in `github` mode, a plan becomes issues once, a taken task is not taken twice, a release has no open task, and `publish` writes the live milestone table |
 | `mine` | `mine` counts repeated flows in your Claude and Codex history, redacted and kept outside every repo; `lint` refuses a draft with a URL or a shell line; `install` copies a draft you approved by its hash; `purge` empties what was kept |
 | `page` | a Markdown document turned into a reading page reads well in light, dark and phone width |
 
