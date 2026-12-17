@@ -1,13 +1,17 @@
 name: status-signal
 
 on:
-  pull_request_review: # zizmor: ignore[dangerous-triggers] this workflow has no permissions, checkout or untrusted commands
+  pull_request_review:
     types: [submitted, edited, dismissed]
 
 permissions: {}
 
 jobs:
   signal:
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      (contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.review.author_association) ||
+       contains(fromJSON(vars.PDZ_STATUS_REVIEWERS || '[]'), github.event.review.user.login))
     runs-on: ubuntu-latest
     timeout-minutes: 1
     steps:

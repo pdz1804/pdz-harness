@@ -182,19 +182,66 @@ test("the status workflow in this repo is the copy pdz-setup hands out", () => {
   }
 });
 
-test("the status writer is default-branch-only and narrowly permitted", () => {
-  const text = readFileSync(new URL("../.github/workflows/status.yml", import.meta.url), "utf8");
-  assert.match(text, /pull_request_target:/);
+const workflow = (name) => readFileSync(new URL(`../.github/workflows/${name}.yml`, import.meta.url), "utf8").replaceAll("\r\n", "\n");
+
+// The shipped workflows use ordinary YAML keys and indented scalars.
+const runCommands = (text) => [...text.matchAll(/^([ ]*)(?:- )?run:[ \t]*([^\n]*)((?:\n\1[ ]+[^\n]*)*)/gm)]
+  .map(([, , inline, body]) => inline + body);
+
+test("status workflows pin every action and keep expressions out of shell commands", () => {
+  for (const name of ["status", "status-signal", "clear-status"]) {
+    const text = workflow(name);
+    for (const [, action] of text.matchAll(/^\s*(?:- )?uses:\s*(\S+)/gm)) {
+      assert.match(action, /^[\w.-]+\/[\w./-]+@[a-f\d]{40}$/, action);
+    }
+    const commands = runCommands(text);
+    assert.ok(commands.length, name);
+    for (const command of commands) assert.doesNotMatch(command, /\$\{\{/);
+  }
+  assert.match(runCommands("      - run: |\n          first\n          second\n      - run: third")[0], /second/);
+});
+
+test("the status writer grants only its publisher write access and checks out only the default branch", () => {
+  const text = workflow("status");
+  assert.deepEqual(text.match(/^ *permissions:.*(?:\n {6}\w.*)*/gm), [
+    "permissions: {}",
+    "    permissions:\n      contents: read\n      pull-requests: read\n      issues: write",
+  ]);
+  assert.equal(text.match(/^ *ref:.*$/gm)?.length, 1);
   assert.match(text, /ref: \$\{\{ github\.event\.repository\.default_branch \}\}/);
-  assert.doesNotMatch(text, /ref:\s*\$\{\{\s*github\.event\.pull_request\.head/);
-  assert.match(text, /contents: read/);
-  assert.match(text, /pull-requests: read/);
-  assert.match(text, /issues: write/);
-  assert.doesNotMatch(text, /contents: write|pull-requests: write|actions: write/);
-  assert.match(text, /cancel-in-progress: false/);
-  assert.match(text, /timeout-minutes:/);
-  assert.doesNotMatch(text, /run:.*github\.event\./);
-  assert.match(text, /actions\/checkout@[0-9a-f]{40}/);
+  assert.equal([...text.matchAll(/uses: actions\/checkout@/g)].length, 1);
+  assert.match(text, /persist-credentials: false/);
+  assert.match(text, /actions\/setup-node@[a-f\d]{40}[^\n]*\n        with:\n          node-version: '22'/);
+  const fetchStep = text.split("      - name: Fetch the public harness")[1].split("      - name: Publish milestone status")[0];
+  assert.match(fetchStep, /vars\.PDZ_HARNESS_SHA/);
+  assert.match(fetchStep, /\^\[0-9a-f\]\{40\}\$/);
+  assert.match(fetchStep, /fetch --depth 1 https:\/\/github\.com\/pdz1804\/pdz-harness\.git "\$HARNESS_SHA"/);
+  assert.match(fetchStep, /git -C "\$RUNNER_TEMP\/pdz-harness" checkout --detach FETCH_HEAD/);
+  assert.doesNotMatch(fetchStep, /github\.token|GH_TOKEN|GITHUB_TOKEN/);
+});
+
+test("status refreshes on milestone and PR changes and restricts review signals", () => {
+  const writer = workflow("status");
+  const signal = workflow("status-signal");
+  assert.match(writer, /milestone:\n    types: \[created, edited, closed, opened, deleted\]/);
+  assert.match(writer, /pull_request_target:[^\n]*\n    types: \[[^\n]*labeled, unlabeled, milestoned, demilestoned, assigned, unassigned, review_requested, review_request_removed/);
+  assert.match(writer, /issue_comment'[\s\S]*issue\.pull_request != null[\s\S]*comment\.author_association/);
+  assert.match(writer, /workflow_run\.event == 'pull_request_review'[\s\S]*workflow_run\.conclusion == 'success'[\s\S]*workflow_run\.head_repository\.full_name == github\.repository/);
+  assert.match(writer, /schedule:\n    - cron:/);
+  assert.match(signal, /^permissions: \{\}$/m);
+  assert.match(signal, /review\.author_association/);
+  assert.doesNotMatch(signal, /^\s*(?:- )?uses:/m);
+});
+
+test("CI scans each shipped workflow asset without submitting the Issue Forms", () => {
+  const scan = runCommands(workflow("ci")).find((command) => command.includes("uvx zizmor"));
+  assert.ok(scan);
+  assert.deepEqual(scan.match(/(?:\.github\/workflows|skills\/pdz-setup\/assets)(?:\/\S+)?/g), [
+    ".github/workflows",
+    "skills/pdz-setup/assets/clear-status.yml",
+    "skills/pdz-setup/assets/status.yml",
+    "skills/pdz-setup/assets/status-signal.yml",
+  ]);
 });
 
 test("every real skill passes skill-check", async () => {

@@ -74,7 +74,11 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: false # nothing to cache: zizmor runs through uvx and the repo has no Python lock file
-      - run: uvx zizmor --persona=regular --format=github .github/workflows skills/pdz-setup/assets
+      - run: >-
+          uvx zizmor --strict-collection --persona=regular --format=github .github/workflows
+          skills/pdz-setup/assets/clear-status.yml
+          skills/pdz-setup/assets/status.yml
+          skills/pdz-setup/assets/status-signal.yml
 
   pages:
     runs-on: ubuntu-latest
