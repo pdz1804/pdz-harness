@@ -185,6 +185,11 @@ test("every real skill passes skill-check", async () => {
   assert.ok(skills >= 6);
 });
 
+test("pdz-leading reports status every 2 to 5 minutes", () => {
+  const skill = readFileSync(new URL("../skills/pdz-leading/SKILL.md", import.meta.url), "utf8");
+  assert.match(skill, /\bevery 2 to 5 minutes\b/);
+});
+
 test("every test file clears git's hook variables before anything else", () => {
   // Without it, a test run from a git hook acts on the outer repo: it once made a real clone bare.
   const dir = join(import.meta.dirname);

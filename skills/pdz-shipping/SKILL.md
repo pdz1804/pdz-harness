@@ -32,6 +32,8 @@ Below, `pdz <command>` means running the harness script. Its folder is `$PDZ_HOM
 
 ## Stages
 
+While waiting for CI, a review, a release workflow or a deploy, follow pdz-leading's status cadence in the owner's session.
+
 ### 1. Gate
 
 - Run `pdz merge-gate --pr <n>`:
