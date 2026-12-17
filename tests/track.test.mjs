@@ -127,7 +127,7 @@ test("sync refuses private text, a closed milestone, and writes nothing on a dry
   assert.equal(gh.writes.length, 0);
 });
 
-const task = (number, extra = {}) => ({ number, title: `t${number}`, state: "OPEN", body: `${marker("v1.2.0", String(number))}\n**Depends on:** nothing`, labels: [], ...extra });
+const task = (number, extra = {}) => ({ number, title: `t${number}`, state: "OPEN", body: `${marker("v1.2.0", String(number))}\n**Depends on:** nothing`, labels: [], milestone: { title: "v1.2.0" }, ...extra });
 const label = (name) => ({ labels: [{ name }] });
 
 test("state comes from GitHub facts alone", () => {
@@ -180,6 +180,16 @@ test("drift names each record somebody forgot", () => {
   assert.equal(found.length, 4);
   assert.ok(found.some((l) => l.includes("#8")));
   assert.equal(check({ gh: fake() }).status, "ok");
+});
+
+test("check gives the clear-status workflow time after a recent close", () => {
+  const now = Date.parse("2026-03-04T12:00:00Z");
+  const gh = fake({ issues: [task(3, { state: "CLOSED", closedAt: "2026-03-04T11:56:00Z", ...label("status:in-progress") })] });
+  const result = check({ gh, now });
+  assert.match(result.reasons.join("\n"), /may still be being cleared/);
+  assert.match(check({ gh, now: Date.parse("2026-03-04T11:55:59Z") }).reasons.join("\n"), /may still be being cleared/);
+  const old = check({ gh, now: Date.parse("2026-03-04T12:20:00Z") });
+  assert.match(old.reasons.join("\n"), /remove it/);
 });
 
 test("the board is skipped, not failed, when the token has no project scope", () => {
@@ -239,9 +249,13 @@ test("a cut-off issue list stops the sync, and odd task numbers are refused", ()
   assert.throws(() => parsePlan(PLAN.replace("| 1 | second", "| 1.1 | second")), /may hold only/);
 });
 
-test("drift starts at the first marked issue, not at any issue that mentions the words", () => {
+test("drift refuses forged markers without the matching release milestone", () => {
   const gh = fake({
-    issues: [{ number: 1, body: "about a pdz task", state: "OPEN", labels: [], createdAt: "2025-01-01" }, task(2, { createdAt: "2026-03-01" })],
+    issues: [
+      task(1, { body: marker("v1.2.0", "release"), state: "CLOSED", milestone: null, createdAt: "2025-01-01" }),
+      task(2, { createdAt: "2026-03-01" }),
+      task(3, { state: "CLOSED", ...label("status:blocked"), milestone: { title: "v1.1.0" }, createdAt: "2025-02-01" }),
+    ],
     prs: [{ number: 9, mergedAt: "2026-02-01", labels: [], closingIssuesReferences: [] }],
   });
   assert.equal(check({ gh }).status, "ok");
@@ -641,7 +655,7 @@ const START = "<!-- pdz-status:start -->";
 const END = "<!-- pdz-status:end -->";
 
 const vline = (verdict = "ready", sha = HEAD, reviewer = "agent") => `<!-- pdz-verdict: ${verdict} sha=${sha}${reviewer ? ` reviewer=${reviewer}` : ""} -->`;
-const note = (body, author = "owner", at = "2026-03-01T10:00:00Z") => ({ author, body, at });
+const note = (body, author = "owner", at = "2026-03-01T10:00:00Z", association = author === "owner" ? "OWNER" : "NONE") => ({ author, body, at, association });
 const openPr = (number, closing, extra = {}) => ({ number, closing: [closing], sha: HEAD, isCrossRepository: false, author: "owner", notes: [], ...extra });
 const issueOf = (number, extra = {}) => ({ number, state: "OPEN", body: "**Depends on:** nothing", labels: [], ...extra });
 
@@ -686,6 +700,8 @@ test("status page: only a trusted agent verdict on the head commit splits review
   assert.equal(review([note(vline("cannot-verify"))]), "must fix #8");
   assert.equal(review([note(vline("ready"), "helper")]), "ready to merge #8", "a listed reviewer, in any letter case");
   assert.equal(review([note(vline("ready"), "stranger")]), "waiting for review #8");
+  assert.equal(review([note(vline("ready"), "stranger")], { author: "stranger" }), "waiting for review #8", "a PR author without a trusted association cannot set a verdict");
+  assert.equal(review([note(vline("ready"), "other", undefined, "MEMBER")]), "waiting for review #8", "a non-author needs to be listed");
   assert.equal(review([note(vline("ready", HEAD, "bot"), "owner")]), "waiting for review #8");
   assert.equal(review([note(vline("ready", HEAD, null))]), "waiting for review #8");
   assert.equal(review([note(vline("ready", HEAD, "bot"), "some-bot[bot]")]), "waiting for review #8");
@@ -764,7 +780,7 @@ function pageGh({ milestones = [{ number: 3, title: "v1.2.0", state: "open", des
   const listed = issues ?? [
     issueOf(11, { body: `${marker("v1.2.0", "T1")}\n**Depends on:** #12` }),
     issueOf(12, { state: "CLOSED", body: marker("v1.2.0", "T2") }),
-    issueOf(14, { body: `${marker("v1.2.0", "T4")}\n**Depends on:** #70` }),
+    issueOf(14, { body: `${marker("v1.2.0", "T4")}\n**Depends on:** #70`, milestone: { title: "v1.2.0" } }),
     issueOf(20, { body: marker("v1.2.0", "release") }),
   ];
   const outside = [issueOf(70)];
@@ -830,7 +846,7 @@ const published = (root, gh, argv = ["v1.2.0"], deps = {}) => capture(() => main
 
 test("publish writes the listed tasks in plan order, then nothing until the table changes", async () => {
   await committed({ "v1.2.0": PAGE_PLAN }, async (root) => {
-    const gh = pageGh({ closers: { 12: { number: 31, merged: true, repository: HERE } }, prs: [ghPr(33, 11)], reviews: { 33: [{ user: { login: "owner" }, body: vline("must-fix"), submitted_at: "2026-03-01T10:00:00Z" }] } });
+    const gh = pageGh({ closers: { 12: { number: 31, merged: true, repository: HERE } }, prs: [ghPr(33, 11)], reviews: { 33: [{ user: { login: "owner" }, author_association: "OWNER", state: "CHANGES_REQUESTED", body: vline("must-fix"), submitted_at: "2026-03-01T10:00:00Z" }] } });
     assert.equal((await published(root, gh)).code, 0);
     assert.equal(gh.writes.length, 1);
     assert.equal(gh.milestones[0].description, [
@@ -851,7 +867,7 @@ test("publish writes the listed tasks in plan order, then nothing until the tabl
     assert.match(again.out, /unchanged/);
     assert.equal(gh.writes.length, 1);
 
-    const later = pageGh({ milestones: gh.milestones, closers: { 12: { number: 31, merged: true, repository: HERE } }, prs: [ghPr(33, 11)], comments: { 33: [{ user: { login: "owner" }, body: vline(), created_at: "2026-03-02T10:00:00Z" }] } });
+    const later = pageGh({ milestones: gh.milestones, closers: { 12: { number: 31, merged: true, repository: HERE } }, prs: [ghPr(33, 11)], comments: { 33: [{ user: { login: "owner" }, author_association: "OWNER", body: vline(), created_at: "2026-03-02T10:00:00Z" }] } });
     await published(root, later, ["v1.2.0"], { now: WHEN + 3_600_000, config: { tracker: "github", timezone: "Asia/Ho_Chi_Minh" } });
     assert.equal(later.writes.length, 1);
     assert.match(later.milestones[0].description, /updated 2026-03-05 06:30 \(UTC\+07:00\)[\s\S]*#33 \| ready to merge/);
@@ -912,6 +928,36 @@ test("publish never takes text from an issue or pull request title", async () =>
     await published(root, gh);
     assert.match(gh.milestones[0].description, /\| #11 \| #33 \|/);
     assert.doesNotMatch(gh.milestones[0].description, /intruder/);
+  });
+});
+
+test("publish refuses forged issue markers and keeps done plan rows without an issue out", async () => {
+  await committed({ "v1.2.0": PAGE_PLAN }, async (root) => {
+    const gh = pageGh({ issues: [
+      issueOf(11),
+      issueOf(12),
+      issueOf(13, { body: marker("v1.2.0", "T3"), milestone: { title: "v1.2.0" } }),
+      issueOf(15, { body: marker("v1.2.0", "T5") }),
+    ] });
+    assert.equal((await published(root, gh)).code, 0);
+    assert.doesNotMatch(gh.milestones[0].description, /#13|#15/);
+  });
+});
+
+test("publish ignores untrusted comments and dismissed reviews and accepts a listed reviewer's verdict", async () => {
+  await committed({ "v1.2.0": PAGE_PLAN }, async (root) => {
+    const gh = pageGh({
+      prs: [ghPr(33, 11, { author: { login: "stranger" } })],
+      comments: { 33: [{ user: { login: "stranger" }, author_association: "NONE", body: vline("must-fix"), created_at: "2026-03-03T10:00:00Z" }] },
+      reviews: { 33: [
+        { user: { login: "helper" }, state: "DISMISSED", body: vline("must-fix"), submitted_at: "2026-03-02T10:00:00Z" },
+        { user: { login: "helper" }, state: "APPROVED", body: vline(), submitted_at: "2026-03-01T10:00:00Z" },
+      ] },
+    });
+    await published(root, gh);
+    assert.match(gh.milestones[0].description, /#33 \| waiting for review/);
+    await published(root, gh, undefined, { config: { tracker: "github", trustedReviewers: ["helper"] } });
+    assert.match(gh.milestones[0].description, /#33 \| ready to merge/);
   });
 });
 

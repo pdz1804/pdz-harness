@@ -20,6 +20,12 @@ const RELEASE = /^v\d+\.\d+\.\d+$/;
 export const marker = (release, task) => `<!-- pdz-task: ${release}/${task} -->`;
 const MARKER = /<!-- pdz-task: (v\d+\.\d+\.\d+)\/([\w-]+) -->/;
 
+// A marker in a public issue is only a claim until the issue is assigned to its release.
+function trackedMarker(issue) {
+  const match = MARKER.exec(issue.body ?? "");
+  return match && match[1] === issue.milestone?.title ? match : null;
+}
+
 const names = (issue) => (issue.labels ?? []).map((l) => (typeof l === "string" ? l : l.name));
 const splitRow = (line) => line.trim().replace(/^\|/, "").replace(/\|$/, "").split(/(?<!\\)\|/).map((c) => c.trim());
 
@@ -134,7 +140,7 @@ function refusePrivate(texts, words) {
 }
 
 // A list cut off at the limit would make a second copy of whatever fell outside it, so it is refused.
-export function listIssues(gh, release, fields = "number,title,state,body,labels,milestone,createdAt", repo) {
+export function listIssues(gh, release, fields = "number,title,state,body,labels,milestone,createdAt,closedAt", repo) {
   const limit = release ? LIMIT : ALL;
   const found = gh.json(["issue", "list", "--state", "all", "--limit", String(limit), "--json", fields, ...(release ? ["--milestone", release] : []), ...(repo ? ["--repo", repo] : [])]) ?? [];
   if (found.length >= limit) throw new Error(`more than ${limit - 1} issues${release ? ` in ${release}` : ""}: the list is incomplete, so nothing was done`);
@@ -265,15 +271,26 @@ export function move({ gh, number, to, note, words = [] }) {
 }
 
 // Records drift when somebody forgets to close something. Each line says what to do about it.
-export function findDrift({ issues, milestones, merged, since }) {
+export const CLEAR_STATUS_GRACE_MINUTES = 10;
+
+export function findDrift({ issues, milestones, merged, since, now = Date.now() }) {
   const out = [];
-  const tracked = issues.filter((i) => MARKER.test(i.body ?? ""));
+  const tracked = issues.filter(trackedMarker);
   for (const parent of tracked.filter((i) => MARKER.exec(i.body)[2] === "release")) {
     const release = MARKER.exec(parent.body)[1];
     const open = tracked.filter((i) => MARKER.exec(i.body)[1] === release && i.number !== parent.number && i.state === "OPEN");
     if (parent.state === "CLOSED" && open.length) out.push(`#${parent.number} is closed but ${open.length} task(s) of ${release} are open: close them or reopen it`);
   }
-  for (const i of tracked) if (i.state === "CLOSED" && names(i).some((n) => n.startsWith("status:"))) out.push(`#${i.number} is closed but still carries a status label: remove it`);
+  for (const i of tracked) {
+    if (i.state !== "CLOSED" || !names(i).some((n) => n.startsWith("status:"))) continue;
+    const closed = Date.parse(i.closedAt ?? "");
+    const age = now - closed;
+    const grace = CLEAR_STATUS_GRACE_MINUTES * 60_000;
+    const recent = age >= -grace && age < grace;
+    out.push(recent
+      ? `#${i.number} was closed recently and still carries a status label: it may still be being cleared by the workflow; check again shortly`
+      : `#${i.number} is closed but still carries a status label: remove it`);
+  }
   for (const m of milestones) if (m.state === "open" && m.open_issues === 0 && m.closed_issues > 0) out.push(`milestone ${m.title} has no open issue: release it, or plan more work under it`);
   for (const p of merged) {
     if (since && p.mergedAt < since) continue;
@@ -282,15 +299,14 @@ export function findDrift({ issues, milestones, merged, since }) {
   return out;
 }
 
-export function check({ gh }) {
+export function check({ gh, now = Date.now() }) {
   const issues = listIssues(gh);
   const slug = slugOf(gh);
   const milestones = milestonesOf(gh, slug);
-  // Work merged before the first tracked issue is history, not drift. A body search would also match
-  // any issue that merely mentions the words, so the marker itself decides.
-  const first = issues.filter((i) => MARKER.test(i.body ?? "")).map((i) => i.createdAt).sort();
+  // Work merged before the first tracked issue is history, not drift.
+  const first = issues.filter(trackedMarker).map((i) => i.createdAt).sort();
   const merged = first.length ? (gh.json(["pr", "list", "--state", "merged", "--limit", "100", "--json", "number,mergedAt,labels,closingIssuesReferences"]) ?? []) : [];
-  const reasons = findDrift({ issues, milestones, merged, since: first[0] });
+  const reasons = findDrift({ issues, milestones, merged, since: first[0], now });
   return { status: reasons.length ? "blocked" : "ok", title: reasons.length ? `${reasons.length} record(s) out of date` : "records agree", reasons };
 }
 
@@ -316,6 +332,7 @@ const END = "<!-- pdz-status:end -->";
 const OPEN_PR_LIMIT = 500;
 const NESTED_LIMIT = 100;
 const VERDICT_STATE = { ready: "ready to merge", "must-fix": "must fix", "cannot-verify": "must fix" };
+const TRUSTED_ASSOCIATIONS = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
 
 // A zero-width space keeps "@name" from mentioning anybody and "#1" from linking; an entity would not, since GitHub reads it back first.
 const escapeCell = (text) => String(text)
@@ -345,10 +362,13 @@ export function timeLine(now, zone) {
 
 // The newest verdict on the head commit wins; one for an older commit says nothing about this one.
 function headVerdict(pr, trustedReviewers) {
-  const trusted = [pr.author, ...trustedReviewers].filter(Boolean).map((t) => t.toLowerCase());
+  const trusted = new Set(trustedReviewers.filter(Boolean).map((t) => t.toLowerCase()));
+  const author = pr.author?.toLowerCase();
   return pr.notes
+    .filter((n) => n.author && (trusted.has(n.author.toLowerCase()) ||
+      (n.author.toLowerCase() === author && TRUSTED_ASSOCIATIONS.has(n.association))))
     .map((n) => ({ ...n, found: lastVerdict(n.body) }))
-    .filter((n) => n.found?.reviewer === "agent" && n.found.sha === pr.sha.toLowerCase() && trusted.includes(String(n.author).toLowerCase()))
+    .filter((n) => n.found?.reviewer === "agent" && n.found.sha === pr.sha.toLowerCase())
     .sort((a, b) => Date.parse(b.at) - Date.parse(a.at))[0]?.found.verdict;
 }
 
@@ -423,8 +443,11 @@ function openPrsFor(gh, slug) {
 
 // Comments and review bodies both carry verdicts; both are read to the last page.
 const notesOf = (gh, slug, number) => [
-  ...allPages(gh, `repos/${slug}/issues/${number}/comments?per_page=100`).map((c) => ({ author: c.user?.login, body: c.body, at: c.created_at })),
-  ...allPages(gh, `repos/${slug}/pulls/${number}/reviews?per_page=100`).map((r) => ({ author: r.user?.login, body: r.body, at: r.submitted_at })),
+  ...allPages(gh, `repos/${slug}/issues/${number}/comments?per_page=100`)
+    .map((c) => ({ author: c.user?.login, association: c.author_association, body: c.body, at: c.created_at })),
+  ...allPages(gh, `repos/${slug}/pulls/${number}/reviews?per_page=100`)
+    .filter((r) => r.submitted_at && r.state !== "DISMISSED")
+    .map((r) => ({ author: r.user?.login, association: r.author_association, body: r.body, at: r.submitted_at })),
 ];
 
 // Only the close event tells a merge from a hand close: a linked pull request may have merged without closing anything.
@@ -443,15 +466,15 @@ function mergedClosers(gh, slug, numbers) {
 }
 
 function releaseTable({ gh, slug, plan, prs, trustedReviewers }) {
-  const listed = listIssues(gh, plan.release, "number,state,body,labels", slug);
+  const listed = listIssues(gh, plan.release, "number,state,body,labels,milestone", slug);
   const issues = new Map(listed.map((i) => [i.number, i]));
   const byTask = new Map(listed.flatMap((i) => {
-    const found = MARKER.exec(i.body ?? "");
+    const found = trackedMarker(i);
     return found?.[1] === plan.release ? [[found[2], i.number]] : [];
   }));
   const rows = [...plan.tasks]
     .sort((a, b) => a.line - b.line)
-    .map((t) => ({ id: t.id, title: t.title, number: t.issue || byTask.get(t.id) }))
+    .map((t) => ({ id: t.id, title: t.title, number: t.issue || (!t.finished && byTask.get(t.id)) }))
     .filter((r) => r.number);
   // A task or a blocker may have moved to another release: it is read on its own, not guessed.
   const read = (n) => {
@@ -587,7 +610,7 @@ export async function main(argv, deps = {}) {
     const [number, to] = positionals;
     if (!/^\d+$/.test(number ?? "")) throw new Error("usage: track move <issue> <in-progress|blocked|needs-detail|ready> [--note <text>]");
     result = move({ gh, number: Number(number), to, note: values.note, words });
-  } else if (cmd === "check") result = check({ gh });
+  } else if (cmd === "check") result = check({ gh, now: deps.now });
   else if (cmd === "release") result = release({ gh, version: positionals[0], close: values.close });
   else if (cmd === "board") {
     const { board } = await import("./lib/board.mjs");

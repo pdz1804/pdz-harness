@@ -61,6 +61,7 @@ A bug or idea that belongs to no plan is one issue from the repo's issue form, w
 ### 2. Read and record
 
 - `pdz track status [--release vX.Y.Z]` lists every task and what is ready now.
+- In a GitHub-tracked repo, `.github/workflows/status.yml` publishes the live task table from the default branch. Scheduled and manual runs catch changes that GitHub did not deliver as events. See `pdz-setup` for the workflow configuration.
 - `pdz track move <n> in-progress` before work starts. It refuses a task somebody already took.
 - `pdz track move <n> blocked --note "<why, and what would unblock it>"`.
 - When work stops half way, leave a comment with the branch, what is done and what is next, so another agent can go on.

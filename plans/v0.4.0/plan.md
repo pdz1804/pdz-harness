@@ -40,7 +40,7 @@ The milestone page must show each change when it happens, without an agent remem
 | States | ready, in progress, waiting for review, must fix, ready to merge, blocked, needs detail, human, merged, closed |
 | merged or closed | merged only when a merged pull request closed the issue; any other closed issue is "closed" |
 | review split | from the newest trusted agent verdict on the head commit: none or an older commit is "waiting for review"; `must-fix` and `cannot-verify` are "must fix"; `ready` is "ready to merge" |
-| Trusted | an open pull request counts only when its branch is in the same repository; a merged one always counts. A verdict counts only with `reviewer=agent` from the config's `trustedReviewers` or that pull request's author. A review bot's verdict is not read: the merge gate judges it, the page does not |
+| Trusted | an open pull request counts only when its branch is in the same repository. A verdict requires `reviewer=agent` from an account in `trustedReviewers` or the PR author with a trusted association. A task marker without a committed issue number needs the matching milestone |
 | Time | `updated YYYY-MM-DD HH:mm (UTC+hh:mm)` in the zone set by `timezone` in `.pdz/config.json` (an IANA name), labelled UTC when unset; an unknown zone is an error |
 | No change | the description is written only when the table differs, so the time means "last change" |
 | Cut-off lists | a query that returns its limit is an error, never a partial table |
@@ -52,11 +52,11 @@ The milestone page must show each change when it happens, without an agent remem
 
 | Rule | Value |
 |---|---|
-| Writer | `status.yml`, always run from the default branch's file: `issues`, `issue_comment` (pull requests only), `pull_request_target` (opened, reopened, closed, synchronize, edited, ready_for_review, converted_to_draft), `workflow_run` (completed, of the signal) and `workflow_dispatch` |
-| Review events | a review event would run the pull request's own workflow file, so `status-signal.yml` runs on `pull_request_review` with `permissions: {}`, no checkout and one echo step; `status.yml` listens for its end with `workflow_run` |
-| Code it runs | checks out only the default branch (`persist-credentials: false`); never the pull request head; no event text in `run:`; in another repo the harness is checked out at a pinned 40-character commit that `pdz-setup` writes |
-| Permissions | `contents: read`, `pull-requests: read`, `issues: write`; nothing else |
-| Order | one repository-wide workflow-level concurrency group, `cancel-in-progress: false`; each run reads live state, so a dropped waiting run loses nothing |
+| Writer | `status.yml` runs on relevant issue, pull request and milestone changes, trusted PR comments, a successful same-repo review signal, a half-hour schedule, and manual dispatch |
+| Review events | a review event can use the pull request's workflow file. `status-signal.yml` has `permissions: {}`, no checkout and one echo step. Approval holds, missing merge refs and changed signal files can prevent a signal. Schedule and manual dispatch cover missed updates to open milestones |
+| Code it runs | checks out the default branch with `persist-credentials: false` and keeps event expressions out of shell. Downstream repositories fetch the public harness without a token at the full commit SHA in `PDZ_HARNESS_SHA` |
+| Permissions | empty workflow permissions. The publish job gets `contents: read`, `pull-requests: read` and `issues: write` |
+| Order | one repository-wide concurrency group on the publish job with `cancel-in-progress: false` |
 | Checks on a pull request | its jobs count in the merge gate like any other; the gate is not changed to skip them |
 | Scanner | a zizmor ignore for each flagged trigger, with its reason, judged by a security review; the asset copy is scanned too |
 
