@@ -8,7 +8,7 @@ import test from "node:test";
 import { board, COLUMNS } from "../scripts/lib/board.mjs";
 import { branchMatches, deriveFiles, filesCheck, filesMove, filesRelease, filesStatus, planStart, readGit } from "../scripts/lib/files-tracker.mjs";
 import { trackerOf } from "../scripts/lib/settings.mjs";
-import { check, derive, findDrift, main, marker, move, parsePlan, readLabels, release, rewritePlan, setMark, status, sync } from "../scripts/track.mjs";
+import { check, derive, findDrift, main, marker, move, parsePlan, readLabels, release, rewritePlan, setMark, spliceStatus, status, statusTable, sync, timeLine } from "../scripts/track.mjs";
 
 const PLAN = `---
 title: v1.2.0, a goal
@@ -630,4 +630,342 @@ test("a plan copied from an earlier plan starts when the copy was committed", ()
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+// The status page. Every name, sha and number below is made up.
+const HEAD = "a".repeat(40);
+const STALE = "b".repeat(40);
+const WHEN = Date.parse("2026-03-04T22:30:00Z");
+const START = "<!-- pdz-status:start -->";
+const END = "<!-- pdz-status:end -->";
+
+const vline = (verdict = "ready", sha = HEAD, reviewer = "agent") => `<!-- pdz-verdict: ${verdict} sha=${sha}${reviewer ? ` reviewer=${reviewer}` : ""} -->`;
+const note = (body, author = "owner", at = "2026-03-01T10:00:00Z") => ({ author, body, at });
+const openPr = (number, closing, extra = {}) => ({ number, closing: [closing], sha: HEAD, isCrossRepository: false, author: "owner", notes: [], ...extra });
+const issueOf = (number, extra = {}) => ({ number, state: "OPEN", body: "**Depends on:** nothing", labels: [], ...extra });
+
+// The state cell of one task, given its issue and what surrounds it.
+function stateOf(issue, { prs = [], others = [], mergedBy = [], trustedReviewers = [] } = {}) {
+  const issues = new Map([issue, ...others].map((i) => [i.number, i]));
+  const table = statusTable({ rows: [{ id: "T1", title: "a thing", number: issue.number }], issues, prs, mergedBy: new Map(mergedBy), trustedReviewers });
+  const [, , , pr, state] = table.split("\n")[2].split("|").map((c) => c.trim());
+  return `${state} ${pr}`;
+}
+
+test("status page: each state, and the first that applies wins", () => {
+  const closed = issueOf(1, { state: "CLOSED", ...label("status:blocked") });
+  assert.equal(stateOf(closed, { mergedBy: [[1, 9]] }), "merged #9");
+  assert.equal(stateOf(closed, { prs: [openPr(8, 1)] }), "closed -", "closed by hand, or by nothing that merged");
+  const busy = issueOf(1, label("status:blocked"));
+  assert.equal(stateOf(busy, { prs: [openPr(8, 1)] }), "waiting for review #8", "an open pull request comes before the labels");
+  assert.equal(stateOf(busy), "blocked -");
+  assert.equal(stateOf(issueOf(1, { body: "**Depends on:** #2" }), { others: [issueOf(2)] }), "blocked -");
+  assert.equal(stateOf(issueOf(1, { body: "**Depends on:** #2" }), { others: [issueOf(2, { state: "CLOSED" })] }), "ready -");
+  const labelled = (...n) => issueOf(1, { labels: n.map((name) => ({ name })) });
+  assert.equal(stateOf(labelled("status:blocked", "status:needs-detail")), "blocked -");
+  assert.equal(stateOf(labelled("status:needs-detail", "status:in-progress")), "needs detail -");
+  assert.equal(stateOf(labelled("status:in-progress", "human-only")), "in progress -");
+  assert.equal(stateOf(labelled("human-only")), "human -");
+  assert.equal(stateOf(labelled()), "ready -");
+});
+
+test("status page: a pull request from an outside fork, or one of unknown origin, changes nothing", () => {
+  const issue = issueOf(1, label("status:in-progress"));
+  for (const isCrossRepository of [true, undefined]) {
+    assert.equal(stateOf(issue, { prs: [openPr(8, 1, { isCrossRepository, notes: [note(vline())] })] }), "in progress -");
+  }
+  assert.equal(stateOf(issue, { prs: [openPr(8, 1), openPr(12, 1, { isCrossRepository: true })] }), "waiting for review #8");
+});
+
+test("status page: only a trusted agent verdict on the head commit splits review", () => {
+  const review = (notes, options = {}) => stateOf(issueOf(1), { prs: [openPr(8, 1, { notes, author: options.author ?? "owner" })], trustedReviewers: ["Helper"] });
+  assert.equal(review([]), "waiting for review #8");
+  assert.equal(review([note(vline())]), "ready to merge #8");
+  assert.equal(review([note(vline("must-fix"))]), "must fix #8");
+  assert.equal(review([note(vline("cannot-verify"))]), "must fix #8");
+  assert.equal(review([note(vline("ready"), "helper")]), "ready to merge #8", "a listed reviewer, in any letter case");
+  assert.equal(review([note(vline("ready"), "stranger")]), "waiting for review #8");
+  assert.equal(review([note(vline("ready", HEAD, "bot"), "owner")]), "waiting for review #8");
+  assert.equal(review([note(vline("ready", HEAD, null))]), "waiting for review #8");
+  assert.equal(review([note(vline("ready", HEAD, "bot"), "some-bot[bot]")]), "waiting for review #8");
+  assert.equal(review([note(vline("ready", STALE))]), "waiting for review #8");
+  assert.equal(review([note(vline("ready"), "stranger", "2026-03-02T10:00:00Z"), note(vline("must-fix"))]), "must fix #8", "a stranger cannot overrule");
+  assert.equal(review([note(vline("must-fix")), note(vline("ready"), "owner", "2026-03-02T10:00:00Z")]), "ready to merge #8", "the newest wins");
+  assert.equal(review([note(vline("ready")), note(vline("must-fix", STALE), "owner", "2026-03-02T10:00:00Z")]), "ready to merge #8", "an older commit does not undo the head's verdict");
+});
+
+test("status page: titles cannot mention, link, break the table or close the block", () => {
+  const title = `ping @someone about #12 \\| *not* [a](x) \`code\` ${END} & more`;
+  const table = statusTable({ rows: [{ id: "T1", title, number: 1 }], issues: new Map([[1, issueOf(1)]]), prs: [], mergedBy: new Map() });
+  const row = table.split("\n")[2];
+  assert.doesNotMatch(row, /@\w|#12|<|>/);
+  assert.equal(row.split(/(?<!\\)\|/).length, 6, "still four cells");
+  for (const piece of ["\\|", "\\*not\\*", "\\[a\\]", "\\`code\\`", "&lt;!-- pdz-status:end --&gt;", "&amp; more"]) assert.ok(row.includes(piece), piece);
+  const once = spliceStatus("", table, "updated x (UTC)");
+  assert.equal(spliceStatus(once.text, table, "updated y (UTC)").changed, false);
+});
+
+test("status page: the time is printed in the configured zone, and an unknown zone is an error", () => {
+  assert.equal(timeLine(WHEN, undefined), "updated 2026-03-04 22:30 (UTC)");
+  assert.equal(timeLine(WHEN, "Asia/Ho_Chi_Minh"), "updated 2026-03-05 05:30 (UTC+07:00)");
+  assert.equal(timeLine(WHEN, "Asia/Kolkata"), "updated 2026-03-05 04:00 (UTC+05:30)");
+  assert.equal(timeLine(WHEN, "America/St_Johns"), "updated 2026-03-04 19:00 (UTC-03:30)");
+  assert.equal(timeLine(Date.parse("2026-07-01T00:00:59Z"), "Europe/London"), "updated 2026-07-01 01:00 (UTC+01:00)");
+  assert.equal(timeLine(WHEN, "UTC"), "updated 2026-03-04 22:30 (UTC+00:00)");
+  for (const zone of ["Mars/Olympus", "+07:00", "", 7, null]) assert.throws(() => timeLine(WHEN, zone), /timezone/, JSON.stringify(zone));
+});
+
+test("status page: other description text is kept, and only a new table is a change", () => {
+  const first = spliceStatus("Goal of the release.", "table one", "updated 1 (UTC)");
+  assert.equal(first.text, `Goal of the release.\n\n${START}\nupdated 1 (UTC)\n\ntable one\n${END}`);
+  assert.equal(spliceStatus(null, "table one", "updated 1 (UTC)").text, first.block);
+  const edited = `${first.text}\n\nNotes below, with $& kept.`.replaceAll("\n", "\r\n");
+  assert.equal(spliceStatus(edited, "table one", "updated 2 (UTC)").changed, false);
+  const next = spliceStatus(edited, "table two", "updated 2 (UTC)");
+  assert.equal(next.changed, true);
+  assert.ok(next.text.startsWith("Goal of the release.\r\n\r\n"));
+  assert.ok(next.text.endsWith(`${END}\r\n\r\nNotes below, with $& kept.`));
+  assert.ok(next.text.includes("updated 2 (UTC)\n\ntable two") && !next.text.includes("table one"));
+  for (const broken of [START, END, `${END}\n${START}`, `${first.block}\n${first.block}`]) assert.throws(() => spliceStatus(broken, "t", "updated 1 (UTC)"), /repair it by hand/, broken);
+});
+
+const PAGE_PLAN = `---
+title: v1.2.0, a goal
+status: in-progress
+release: v1.2.0
+---
+
+## Tasks
+
+| # | Task | Files | Depends on | Tests | Done when | Issue |
+|---|---|---|---|---|---|---|
+| T1 | uses the next one | a | T2 | unit | ok | #11 |
+| T2 | comes first | b | - | unit | ok | #12 |
+| T3 | done before tracking | c | - | unit | ok | done |
+| T4 | synced, not written back | d | - | unit | ok | todo |
+| T5 | never synced | e | - | unit | ok | todo |
+`;
+
+// Answers like gh for one made-up repository, keeps every call and records every write.
+function pageGh({ milestones = [{ number: 3, title: "v1.2.0", state: "open", description: "Goal." }], issues, prs = [], comments = {}, reviews = {}, closers = {} } = {}) {
+  const calls = [];
+  const writes = [];
+  const listed = issues ?? [
+    issueOf(11, { body: `${marker("v1.2.0", "T1")}\n**Depends on:** #12` }),
+    issueOf(12, { state: "CLOSED", body: marker("v1.2.0", "T2") }),
+    issueOf(14, { body: `${marker("v1.2.0", "T4")}\n**Depends on:** #70` }),
+    issueOf(20, { body: marker("v1.2.0", "release") }),
+  ];
+  const outside = [issueOf(70)];
+  const gh = {
+    calls,
+    writes,
+    milestones,
+    text(args) {
+      calls.push(args);
+      const line = args.join(" ");
+      if (line.startsWith("repo view")) return "made/up\n";
+      if (args.includes("PATCH")) {
+        writes.push(args);
+        milestones.find((m) => line.includes(`milestones/${m.number} `)).description = args.at(-1).slice("description=".length);
+        return "";
+      }
+      if (/\/milestones\?/.test(line)) return JSON.stringify(milestones);
+      const found = /(issues|pulls)\/(\d+)\/(comments|reviews)/.exec(line);
+      if (found) return JSON.stringify((found[3] === "comments" ? comments : reviews)[found[2]] ?? []);
+      throw new Error(`unexpected: ${line}`);
+    },
+    json(args) {
+      calls.push(args);
+      const line = args.join(" ");
+      if (line.startsWith("issue list")) return listed;
+      if (line.startsWith("issue view")) return [...listed, ...outside].find((i) => i.number === Number(args[2]));
+      if (line.startsWith("pr list")) return prs;
+      throw new Error(`unexpected: ${line}`);
+    },
+    graphql(query, vars) {
+      calls.push(["graphql", query, vars]);
+      return { repository: Object.fromEntries([...query.matchAll(/(i(\d+)): issue/g)].map(([, alias, n]) => [alias, { timelineItems: { nodes: closers[n] === undefined ? [] : [{ closer: closers[n] }] } }])) };
+    },
+  };
+  return gh;
+}
+const ghPr = (number, closes, extra = {}) => ({ number, headRefOid: HEAD, isCrossRepository: false, author: { login: "owner" }, closingIssuesReferences: [{ number: closes, repository: { name: "up", owner: { login: "made" } } }], ...extra });
+
+// A real repository, because only committed plans may be published.
+async function committed(plans, fn) {
+  const root = mkdtempSync(join(tmpdir(), "pdz-page-"));
+  const git = (...args) => {
+    const r = spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { cwd: root, encoding: "utf8" });
+    assert.equal(r.status, 0, r.stderr);
+  };
+  try {
+    git("init", "-q");
+    for (const [version, text] of Object.entries(plans)) {
+      mkdirSync(join(root, "plans", version), { recursive: true });
+      writeFileSync(join(root, "plans", version, "plan.md"), text);
+    }
+    git("add", ".");
+    git("commit", "-qm", "docs: plans", "--allow-empty");
+    return await fn(root);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
+const published = (root, gh, argv = ["v1.2.0"], deps = {}) => capture(() => main(["publish", ...argv], { gh, root, config: { tracker: "github" }, words: [], env: {}, now: WHEN, ...deps }));
+
+test("publish writes the listed tasks in plan order, then nothing until the table changes", async () => {
+  await committed({ "v1.2.0": PAGE_PLAN }, async (root) => {
+    const gh = pageGh({ closers: { 12: { number: 31, merged: true } }, prs: [ghPr(33, 11)], reviews: { 33: [{ user: { login: "owner" }, body: vline("must-fix"), submitted_at: "2026-03-01T10:00:00Z" }] } });
+    assert.equal((await published(root, gh)).code, 0);
+    assert.equal(gh.writes.length, 1);
+    assert.equal(gh.milestones[0].description, [
+      "Goal.",
+      "",
+      START,
+      "updated 2026-03-04 22:30 (UTC)",
+      "",
+      "| Task | Issue | Pull request | State |",
+      "|---|---|---|---|",
+      "| T1 uses the next one | #11 | #33 | must fix |",
+      "| T2 comes first | #12 | #31 | merged |",
+      "| T4 synced, not written back | #14 | - | blocked |",
+      END,
+    ].join("\n"));
+
+    const again = await published(root, gh, ["v1.2.0"], { now: WHEN + 3_600_000 });
+    assert.match(again.out, /unchanged/);
+    assert.equal(gh.writes.length, 1);
+
+    const later = pageGh({ milestones: gh.milestones, closers: { 12: { number: 31, merged: true } }, prs: [ghPr(33, 11)], comments: { 33: [{ user: { login: "owner" }, body: vline(), created_at: "2026-03-02T10:00:00Z" }] } });
+    await published(root, later, ["v1.2.0"], { now: WHEN + 3_600_000, config: { tracker: "github", timezone: "Asia/Ho_Chi_Minh" } });
+    assert.equal(later.writes.length, 1);
+    assert.match(later.milestones[0].description, /updated 2026-03-05 06:30 \(UTC\+07:00\)[\s\S]*#33 \| ready to merge/);
+  });
+});
+
+test("publish says merged only when the event that closed the issue is a merged pull request", async () => {
+  await committed({ "v1.2.0": PAGE_PLAN }, async (root) => {
+    // No event node or an empty closer: closed by hand, also after an earlier merge; a commit matches no fragment.
+    for (const closer of [undefined, null, {}, { number: 31, merged: false }]) {
+      const gh = pageGh({ closers: { 12: closer } });
+      await published(root, gh);
+      assert.match(gh.milestones[0].description, /\| #12 \| - \| closed \|/, JSON.stringify(closer));
+    }
+  });
+});
+
+test("publish ignores a fork and a pull request that closes the same number elsewhere", async () => {
+  await committed({ "v1.2.0": PAGE_PLAN }, async (root) => {
+    const elsewhere = ghPr(34, 11, { closingIssuesReferences: [{ number: 11, repository: { name: "other", owner: { login: "made" } } }] });
+    const gh = pageGh({ prs: [ghPr(33, 11, { isCrossRepository: true }), elsewhere] });
+    await published(root, gh);
+    assert.match(gh.milestones[0].description, /\| #11 \| - \| ready \|/);
+    assert.ok(!gh.calls.some((a) => /\/3[34]\//.test(a.join(" "))), "their comments are not even read");
+  });
+});
+
+test("publish --dry-run prints the block and writes nothing", async () => {
+  await committed({ "v1.2.0": PAGE_PLAN }, async (root) => {
+    const gh = pageGh();
+    const r = await published(root, gh, ["v1.2.0", "--dry-run"]);
+    assert.equal(r.code, 0);
+    assert.match(r.out, /would write/);
+    assert.match(r.out, /pdz-status:start[\s\S]*T2 comes first[\s\S]*pdz-status:end/);
+    assert.equal(gh.writes.length, 0);
+  });
+});
+
+test("publish takes the plan from the commit, never from an edit nobody committed", async () => {
+  await committed({ "v1.2.0": PAGE_PLAN }, async (root) => {
+    writeFileSync(join(root, "plans", "v1.2.0", "plan.md"), PAGE_PLAN.replace("comes first", "not committed"));
+    const gh = pageGh();
+    await published(root, gh);
+    assert.match(gh.milestones[0].description, /comes first/);
+  });
+});
+
+test("publish with a version refuses when the plan is not committed or the milestone is missing", async () => {
+  await committed({}, async (root) => {
+    mkdirSync(join(root, "plans", "v1.2.0"), { recursive: true });
+    writeFileSync(join(root, "plans", "v1.2.0", "plan.md"), PAGE_PLAN);
+    const gh = pageGh();
+    const r = await published(root, gh);
+    assert.equal(r.code, 1);
+    assert.match(r.out, /not committed/);
+    assert.equal(gh.calls.filter((a) => a[0] !== "repo").length, 0);
+  });
+  await committed({ "v1.2.0": PAGE_PLAN }, async (root) => {
+    const r = await published(root, pageGh({ milestones: [] }));
+    assert.equal(r.code, 1);
+    assert.match(r.out, /no milestone v1\.2\.0/);
+    await assert.rejects(() => published(root, pageGh(), ["next"]), /vX\.Y\.Z/);
+  });
+});
+
+test("publish with no version covers open release milestones and skips one whose plan is not here", async () => {
+  const at = (number, title, state = "open") => ({ number, title, state, description: "" });
+  await committed({ "v1.2.0": PAGE_PLAN, "v1.0.0": PAGE_PLAN.replaceAll("v1.2.0", "v1.0.0") }, async (root) => {
+    const gh = pageGh({ milestones: [at(2, "v1.3.0"), at(3, "v1.2.0"), at(4, "someday"), at(5, "v1.0.0", "closed")] });
+    const r = await published(root, gh, []);
+    assert.equal(r.code, 0);
+    assert.match(r.out, /v1\.3\.0: skipped/);
+    assert.deepEqual(gh.writes.map((a) => a[3]), ["repos/made/up/milestones/3"]);
+
+    const none = await published(root, pageGh({ milestones: [at(2, "v1.3.0")] }), []);
+    assert.equal(none.code, 0);
+  });
+});
+
+test("publish refuses files mode, a bad zone, private text and a plan under the wrong version, before writing", async () => {
+  await committed({ "v1.2.0": PAGE_PLAN, "v1.4.0": PAGE_PLAN }, async (root) => {
+    const gh = pageGh({ milestones: [{ number: 3, title: "v1.2.0", state: "open" }, { number: 4, title: "v1.4.0", state: "open" }] });
+    for (const config of [null, {}, { tracker: "files" }]) {
+      const r = await published(root, gh, ["v1.2.0"], { config });
+      assert.equal(r.code, 1);
+      assert.match(r.out, /"tracker": "github"/);
+    }
+    await assert.rejects(() => published(root, gh, ["v1.2.0"], { config: { tracker: "github", timezone: "Nowhere/Town" } }), /unknown timezone/);
+    const leak = await published(root, gh, ["v1.2.0"], { words: ["comes first"] });
+    assert.equal(leak.code, 1);
+    assert.match(leak.out, /private data/);
+    await assert.rejects(() => published(root, gh, ["v1.4.0"]), /says release: v1\.2\.0/);
+    assert.equal(gh.writes.length, 0);
+  });
+});
+
+test("publish treats a list that reaches its limit as an error, never a partial table", async () => {
+  await committed({ "v1.2.0": PAGE_PLAN }, async (root) => {
+    const many = (n, make) => Array.from({ length: n }, (_, i) => make(i + 1));
+    const cases = [
+      [pageGh({ issues: many(1000, (n) => issueOf(n)) }), /incomplete/],
+      [pageGh({ prs: many(500, (n) => ghPr(n, 11)) }), /incomplete/],
+      [pageGh({ prs: [ghPr(33, 11, { closingIssuesReferences: many(100, (n) => ({ number: n })) })] }), /incomplete/],
+    ];
+    for (const [gh, why] of cases) {
+      await assert.rejects(() => published(root, gh), why);
+      assert.equal(gh.writes.length, 0);
+    }
+  });
+});
+
+test("publish names one repository on every call: --repo, then GH_REPO, then the checkout's", async () => {
+  await committed({ "v1.2.0": PAGE_PLAN }, async (root) => {
+    const cases = [[["--repo", "other/place"], { GH_REPO: "env/repo" }, "other/place"], [[], { GH_REPO: "github.com/env/repo" }, "env/repo"], [[], {}, "made/up"]];
+    for (const [flags, env, slug] of cases) {
+      const gh = pageGh({ prs: [ghPr(33, 11, { closingIssuesReferences: [{ number: 11 }] })], closers: { 12: { number: 31, merged: true } } });
+      await published(root, gh, ["v1.2.0", ...flags], { env });
+      const [owner, name] = slug.split("/");
+      for (const [first, second, ...rest] of gh.calls) {
+        const line = [first, second, ...rest].join(" ");
+        if (first === "graphql") assert.deepEqual(rest[0], { owner, name });
+        else if (first === "api") assert.ok(line.includes(`repos/${slug}/`), line);
+        else if (first !== "repo") assert.equal(rest[rest.indexOf("--repo") + 1], slug, line);
+      }
+      assert.equal(gh.calls.some((a) => a[0] === "repo"), slug === "made/up", "gh repo view ignores GH_REPO, so it is asked only without one");
+    }
+    await assert.rejects(() => published(root, pageGh(), ["v1.2.0", "--repo", "ghe.example/a/b"]), /owner\/name/);
+    await assert.rejects(() => main(["status", "--repo", "a/b"], { gh: pageGh(), root, config: { tracker: "github" } }), /only for track publish/);
+  });
 });
