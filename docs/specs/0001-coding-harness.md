@@ -2,10 +2,10 @@
 id: 0001
 title: One harness of coding skills for any repo
 status: proposed
-version: 1.5
+version: 1.6
 created: 2026-12-12
-updated: 2026-12-16
-target_release: v0.1.0, v0.2.0 and v0.3.0
+updated: 2026-12-17
+target_release: v0.1.0, v0.2.0, v0.3.0 and v0.4.0
 ---
 
 # One harness of coding skills for any repo
@@ -33,6 +33,7 @@ One developer, or a small team, who works with Claude Code and Codex in many rep
 | 9 | pick a design pattern, or refactor, from a need and not from fashion | `pdz-architecture` offers a fit check and a Refactor mode (spec 0004, stories 1 to 6) |
 | 10 | turn my repeated flows into reviewed skills | `pdz-improving` mines my own history and installs only what I approved (spec 0004, stories 7 to 14) |
 | 11 | have a release show itself on GitHub | at release, `pdz-shipping` updates the repository description and topics from the release notes with `gh repo edit` |
+| 12 | get a short status while agents or CI run, without asking | from the first hand-out until the work ends or stops on a blocker, a status arrives every 2 to 5 minutes (default 5; I may set a value in that range). The session I read reports it, using a timer the host offers (loop or cron); with no timer it says so once, then reports at every step it regains control. A change gives one small table (merged, in review, not started, release, blockers or red CI), no change gives one line. It is read from live state (git, pull requests, issues, CI), never from a worker's claim. A status check edits, merges and messages nothing. The timer is removed with the final report |
 
 ## Not in scope
 
@@ -92,3 +93,4 @@ Each action has one owner. Every other skill hands over. `skill-check` enforces 
 | 1.3 | 2026-12-15 | v0.3.0: stories 9 and 10; `pdz-architecture` gains patterns and a Refactor mode; new skill `pdz-improving` and action `improve`; `pdz-planning` alone writes plan marks; `pdz-improving` never writes repo files |
 | 1.4 | 2026-12-16 | v0.3.0: story 11, `pdz-shipping` updates the repository description and topics at release |
 | 1.5 | 2026-12-16 | v0.3.0: the `pdz-ticketing` row names both tracker modes |
+| 1.6 | 2026-12-17 | v0.4.0: story 12, the status cadence in chat while work runs |

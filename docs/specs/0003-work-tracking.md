@@ -2,15 +2,15 @@
 id: 0003
 title: Work tracked on GitHub, led by one agent, in any coding agent
 status: proposed
-version: 1.3
+version: 1.4
 created: 2026-12-15
-updated: 2026-12-16
-target_release: v0.2.0 and v0.3.0
+updated: 2026-12-17
+target_release: v0.2.0, v0.3.0 and v0.4.0
 ---
 
 # Work tracked on GitHub, led by one agent, in any coding agent
 
-There are two tracker modes, set by `tracker` in `.pdz/config.json`: `files` (the default) keeps a task's status in the plan and in git, and `github` keeps it in issues. Stories 1 to 9 describe the `github` mode. Stories 10 to 12 describe `files`, and the switch between them.
+There are two tracker modes, set by `tracker` in `.pdz/config.json`: `files` (the default) keeps a task's status in the plan and in git, and `github` keeps it in issues. Stories 1 to 9 and 13 to 17 describe the `github` mode. Stories 10 to 12 describe `files`, and the switch between them.
 
 ## Problem
 
@@ -40,11 +40,17 @@ Specs and plans are files, but the state of the work lives in chat sessions. Whe
 | 10 | keep using repos that do not use issues | with `tracker: "files"` (or no setting) no skill needs GitHub issues, labels or a board; `sync`, `labels` and `board` refuse with a message that says so |
 | 11 | see where the work stands without issues | `status` reads the plan's Status column and corrects it from git, in this order: a merged pull request from the task's branch into the default branch means done, an open one means in review, a worktree or branch means in progress, else todo; a closed pull request that was not merged does not count as done. Between a merge and the plan-update pull request `track check` lists exactly the merged tasks whose marks are not written, and after it lists none; `check` also lists a worktree whose task is already done and a task marked done that has no merged pull request into the default branch; `track release` passes only once the marks match. Where a state cannot be read (no `gh`, a shallow clone, a plan not yet committed, a merge with no merge time, or a query cut at its limit) the state is "unknown" and `check` and `release` say "cannot verify", not "disagree" |
 | 12 | switch between the two modes | one setting changes the mode; a wrong value stops the tools instead of picking a mode; the old `tracking` key still works until it is removed, and `repo-check` warns about it; moving a plan to `github` with `sync` keeps rows already done as they are |
+| 13 | see the state of a release on its milestone page | `pdz track publish vX.Y.Z` writes a table between `<!-- pdz-status:start -->` and `<!-- pdz-status:end -->` in the milestone description and keeps the other text. Columns: task id and title (from the committed plan, markdown and `@` escaped), issue, pull request, state; no other free text, never an issue or pull request title. With no version it covers every open milestone named `vX.Y.Z`, skips one whose plan is not on the checked-out branch and exits 0; with a version and no plan it refuses. `--dry-run` prints and writes nothing. In `files` mode it is refused |
+| 14 | read each task's state at a glance | a state is one of: ready, in progress, waiting for review, must fix, ready to merge, blocked, needs detail, human, merged, closed. It is merged only when a merged pull request closed the issue; any other closed issue is closed. For an open pull request the newest trusted agent verdict on the head commit decides: none, or only one on an older commit, is waiting for review; `must-fix` and `cannot-verify` are must fix; `ready` is ready to merge |
+| 15 | trust that an outsider cannot change what the page says | an open pull request counts only when its branch is in the same repository; a merged one always counts. A verdict counts only with `reviewer=agent`, from the config's `trustedReviewers` or that pull request's author. A review bot's verdict is not read: the merge gate judges it |
+| 16 | know when the page last changed | it says `updated YYYY-MM-DD HH:mm (UTC+hh:mm)` in the zone set by `timezone` in `.pdz/config.json` (an IANA name), labelled UTC when unset; an unknown zone is an error. The description is written only when the table differs, so the time means "last change". A query that returns its limit is an error, never a partial table |
+| 17 | have the page change by itself | in a tracked repo, `status.yml` runs publish on `issues`, `issue_comment` (pull requests only), `pull_request_target` (opened, reopened, closed, synchronize, edited, ready_for_review, converted_to_draft), `workflow_run` and `workflow_dispatch`. A review starts `status-signal.yml` (`pull_request_review`), and `status.yml` runs when that signal completes. No agent step is needed |
 
 ## Not in scope
 
 - Trackers other than GitHub and the plan files.
 - Recreating issues for work merged before tracking was turned on.
+- Updating the project board from GitHub Actions: it needs an owner token. The board stays a copy refreshed by command.
 - Native plugin manifests for agents other than Claude Code. They read the shared skills folder, and a manifest nobody tested is worse than none.
 
 ## Constraints
@@ -64,6 +70,12 @@ Specs and plans are files, but the state of the work lives in chat sessions. Whe
 - Issue text is public in a public repo and never passes a commit hook, so it is checked before it is sent.
 - No tool attribution in issues, labels or comments.
 - A project board needs a token permission that only the owner can grant.
+- `status.yml` always runs from the default branch's file and checks out only the default branch (`persist-credentials: false`), never the pull request head. No event text goes into `run:`. In another repo the harness is checked out at a pinned 40-character commit that `pdz-setup` writes.
+- A review event would run the pull request's own workflow file, so `status-signal.yml` has `permissions: {}`, no checkout and one echo step.
+- `status.yml` has `contents: read`, `pull-requests: read` and `issues: write`, nothing else. One repository-wide concurrency group at workflow level with `cancel-in-progress: false` orders the runs; each run reads live state, so a dropped waiting run loses nothing.
+- The status workflows' jobs on a pull request count in the merge gate like any other; the gate is not changed to skip them. Each flagged trigger has a zizmor ignore with its reason, judged by a security review, and the copy shipped as a skill asset is scanned too.
+- `publish` and `merge-gate` read the verdict marker with the same code (`scripts/lib/verdict.mjs`).
+- `publish` does not replace `track move <n> in-progress`: marking started work stays the one step an agent does itself.
 
 ## Changes
 
@@ -73,3 +85,4 @@ Specs and plans are files, but the state of the work lives in chat sessions. Whe
 | 1.1 | 2026-12-15 | Two tracker modes: `files` by default and `github` on request (decision 0007); story 10 reworded, stories 11 and 12 added; plan marks written only by `pdz-planning`; strict setting |
 | 1.2 | 2026-12-16 | `status` counts a merged pull request as done only when its base is the default branch (found with `gh repo view`; a failed lookup is "cannot verify"); one query per task with a 100-row limit, and exactly 100 rows is "cannot verify" |
 | 1.3 | 2026-12-16 | Shipped behaviour written down: the longest plan id owns a branch; a merge counts only at or after the commit that first added the plan, else "unknown"; `mergedAt` is queried; `--release` on `status`, `check`, `move` and `release`; `move done` needs derived done; `sync` keeps done rows and warns on an open issue; story 11 names the stale-worktree and unmerged-done checks |
+| 1.4 | 2026-12-17 | v0.4.0: stories 13 to 17, `track publish` writes a live status table on the milestone page, run by GitHub workflows |
