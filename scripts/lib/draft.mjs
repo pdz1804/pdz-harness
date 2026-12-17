@@ -1,11 +1,11 @@
 import { createHash } from "node:crypto";
 import { lstatSync, readFileSync, readdirSync, realpathSync } from "node:fs";
 import { join, relative, sep } from "node:path";
-import { scanText } from "../private-check.mjs";
+import { scanText, wordPattern } from "../private-check.mjs";
 import { LIMITS } from "../skill-check.mjs";
 import { keyed, normalizeLine } from "./digest.mjs";
 import { parseFrontMatter } from "./frontmatter.mjs";
-import { CREDENTIAL_SHAPES, HOME_PATHS, stripMarkers } from "./redact.mjs";
+import { CREDENTIAL_SHAPES, HOME_PATHS, dropRoutes, stripMarkers } from "./redact.mjs";
 
 export const MARK = "pdz-mine-ok";
 export const ID = /^c-[0-9a-f]{12}$/;
@@ -75,6 +75,24 @@ export function hashFiles(files) {
 
 export const copiedFiles = (files) => [...files].filter(([rel]) => !KIT_FILES.has(rel));
 
+// scanText reads line by line, so a private word broken over lines needs a look at the whole file.
+function wrappedWords(text, words) {
+  const lines = [];
+  for (const form of text.normalize("NFKC") === text.normalize("NFC") ? ["NFC"] : ["NFC", "NFKC"]) {
+    const whole = text.split(/\r\n|\r|\n/).map((l) => stripMarkers(l.normalize(form))).join("\n");
+    for (const w of words.filter((x) => x?.trim())) {
+      let line = 1;
+      let counted = 0;
+      for (const m of whole.matchAll(wordPattern(w.normalize(form), { wrap: true, flags: "giu" }))) {
+        line += whole.slice(counted, m.index).split("\n").length - 1;
+        counted = m.index;
+        if (/[\n\u2028\u2029]/.test(m[0])) lines.push(line);
+      }
+    }
+  }
+  return [...new Set(lines)];
+}
+
 export function lintFiles(files, { words = [], salt = "", mined = new Set() } = {}) {
   const bad = [];
   const need = (rel) => {
@@ -119,14 +137,18 @@ export function lintFiles(files, { words = [], salt = "", mined = new Set() } = 
     }
     const text = buf.toString("utf8");
     const md = rel.endsWith(".md");
+    for (const n of wrappedWords(text, words)) bad.push(`${rel}:${n} private word`);
     let open = null;
     text.split(/\r\n|\r|\n/).forEach((line, i) => {
       const at = `${rel}:${i + 1}`;
       // The kit's own allow markers must not let a drafted line past the private scan.
       const raw = stripMarkers(line).normalize("NFC");
       for (const f of scanText(raw, { words })) bad.push(`${at} ${f.rule}`);
-      for (const [name, re] of CREDENTIAL_SHAPES) if (re.test(raw)) bad.push(`${at} ${name}`);
-      if (HOME_PATHS.some((re) => re.test(raw))) bad.push(`${at} home folder`);
+      // Fullwidth text is also read as plain text; the Markdown checks below keep the line as written.
+      const forms = [...new Set([raw, stripMarkers(line.normalize("NFKC"))])];
+      for (const [name, re] of CREDENTIAL_SHAPES) if (forms.some((f) => re.test(f))) bad.push(`${at} ${name}`);
+      const paths = line.includes(MARK) ? forms.map(dropRoutes) : forms;
+      if (paths.some((f) => HOME_PATHS.some((re) => re.test(f)))) bad.push(`${at} home folder`);
       const m = md && raw.match(/^\s*(`{3,}|~{3,})(.*)$/);
       const rest = m ? m[2].trim() : "";
       const lang = /^\w*$/.test(rest) ? rest : "";

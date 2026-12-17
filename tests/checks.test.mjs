@@ -59,6 +59,28 @@ test("private-check refuses the owner's private words, ignoring case", () => {
   assert.equal(scanText("gift for Su.", { words: ["su"] }).length, 1);
 });
 
+test("private-check finds a private word split by invisible characters or written in another width", () => {
+  const wide = [..."Bluebird"].map((ch) => String.fromCodePoint(ch.codePointAt(0) + 0xfee0)).join("");
+  const found = (text, word = "bluebird") => scanText(text, { words: [word] }).length;
+  for (const text of ["Blue\u200bbird", "Blue\u00adbird", wide, "x\u200bBluebird", "Bluebird\u2122"]) assert.equal(found(text), 1, JSON.stringify(text));
+  assert.equal(found("Project\u200bBluebird", "project bluebird"), 1);
+  assert.equal(found("Blue bird"), 0);
+  assert.equal(found(`${wide} pdz-private-ok`), 0);
+  assert.equal(found(`Bluebird ${[..."pdz-private-ok"].map((ch) => String.fromCodePoint(ch.codePointAt(0) + 0xfee0)).join("")}`), 1);
+});
+
+test("private-check folds compatibility forms before applying rules and private words", () => {
+  const wideEmail = [...`alice@${"corp"}.io`].map((ch) => {
+    const code = ch.codePointAt(0);
+    return String.fromCodePoint(code === 0x40 ? 0xff20 : code >= 0x61 && code <= 0x7a ? code + 0xfee0 : code);
+  }).join("");
+  assert.equal(scanText(`x ${wideEmail} y`).some((f) => f.rule === "email address"), true);
+  const wideDrive = `${String.fromCodePoint(0xff24)}：\\${String.fromCodePoint(0xff53)}ecret`;
+  assert.equal(scanText(wideDrive).some((f) => f.rule === "drive path"), true);
+  const nfd = "cafe\u0301";
+  assert.equal(scanText("CAFÉ", { words: [nfd] }).some((f) => f.rule === "private word"), true);
+});
+
 const msg = (s) => `${s}\n`;
 
 test("commit-msg accepts a conventional message with the configured trailer", () => {
@@ -170,4 +192,9 @@ test("every test file clears git's hook variables before anything else", () => {
     const first = readFileSync(join(dir, name), "utf8").split(/\r?\n/)[0];
     assert.equal(first, 'import "./git-env.mjs";', `${name} must start with import "./git-env.mjs";`);
   }
+});
+
+test("private-check does not take a decorator in a diff for an email address", () => {
+  for (const line of ["+" + "@pytest.mark.skip", "-" + "@app.route.get", "." + "@foo.bar"]) assert.deepEqual(scanText(line), [], line);
+  assert.equal(scanText(`+.x@${"corp"}.io`).length, 1);
 });

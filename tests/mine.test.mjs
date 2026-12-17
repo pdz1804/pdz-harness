@@ -6,7 +6,8 @@ import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import { execFileSync } from "node:child_process";
 import { DAY_MS } from "../scripts/lib/digest.mjs";
-import { redact } from "../scripts/lib/redact.mjs";
+import { CREDENTIAL_SHAPES, redact } from "../scripts/lib/redact.mjs";
+import { scanText, wordPattern } from "../scripts/private-check.mjs";
 import { hashFiles } from "../scripts/lib/draft.mjs";
 import { installDraft, lintDraft, purge, runMine } from "../scripts/mine.mjs";
 
@@ -563,4 +564,301 @@ test("exemplars repeated across sessions are listed once", async () => {
   for (let i = 0; i < 3; i++) claudeSession(`x${i}`, 5 + i);
   const r = await runMine({ now: NOW });
   assert.equal(r.candidates[0].exemplars.length, 1);
+});
+
+const BASE = "---\nname: weekly-report\ndescription: Use when needed. Not for ad hoc summaries.\n---\n\n";
+const lintBody = (id, body) => {
+  draftOf(id, { "SKILL.md": `${BASE}${body}\n` });
+  return lintDraft(id).problems;
+};
+const fullwidth = (s) => [...s].map((c) => String.fromCodePoint(c.codePointAt(0) + 0xfee0)).join("");
+
+const otherHomes = () => [
+  ["/cygdrive", "c", "Users", "alice", "proj"].join("/"),
+  ["", "usr", "home", "alice", "proj"].join("/"),
+  ["", "var", "home", "alice", "proj"].join("/"),
+  ["", "Users", "alice", "proj"].join("\\"),
+  ["", "Users", "alice", "proj"].join("\\\\"),
+];
+
+test("redact removes Cygwin, /usr/home, /var/home and drive-less home folders", () => {
+  for (const p of otherHomes()) assert.equal(/alice|proj/.test(redact(`see ${p} end`)), false, p);
+});
+
+test("lint refuses Cygwin, /usr/home, /var/home and drive-less home folders", async () => {
+  const id = await mineOnce();
+  for (const p of otherHomes()) assert.equal(lintBody(id, `Look in ${p} now. pdz-mine-ok`).some((x) => /home folder/.test(x)), true, p);
+});
+
+const splitWords = () => [
+  ["zero-width space", "Blue​bird"],
+  ["zero-width joiners", "Bl‌ue‍bi⁠rd﻿"],
+  ["soft hyphen", "Blue­bird"],
+  ["fullwidth", fullwidth("Bluebird")],
+  ["line break", "Blue\nbird"],
+  ["hyphenated line break", "Blue-\nbird"],
+  ["quoted line break", "> Blue\n> bird"],
+];
+
+test("redact finds a private word that is split or written in another width", () => {
+  for (const [kind, text] of splitWords()) {
+    assert.match(redact(`see ${text} now`, ["bluebird"]), /\[private\]/, kind);
+  }
+  assert.match(redact("Project\nBluebird", ["project bluebird"]), /^\[private\]$/);
+  assert.match(redact("Project​Bluebird", ["project bluebird"]), /^\[private\]$/);
+  assert.match(redact("x​Bluebird", ["bluebird"]), /\[private\]/, "an invisible character before the word");
+  assert.match(redact("Bluebird™", ["bluebird"]), /\[private\]/);
+});
+
+test("redact leaves no allow marker behind, however it was spelled", () => {
+  const out = redact(`a ${fullwidth("pdz-mine-ok")} b`);
+  assert.equal(out.normalize("NFKC").includes("pdz-mine-ok"), false);
+});
+
+test("lint refuses a private word that is split or written in another width", async () => {
+  writeFileSync(join(home, "settings.json"), JSON.stringify({ privateWords: ["bluebird", "project heron"] }));
+  const id = await mineOnce();
+  for (const [kind, text] of [...splitWords(), ["phrase over lines", "Project\nHeron"]]) {
+    assert.equal(lintBody(id, `See ${text} now. pdz-mine-ok`).some((x) => /private word/.test(x)), true, kind);
+  }
+  assert.deepEqual(lintBody(id, "Blue skies.\nBirds sing."), []);
+});
+
+test("a marker in another width does not exempt a line", async () => {
+  const id = await mineOnce();
+  const p = lintBody(id, `See https://example.org/page ${fullwidth("pdz-mine-ok")}`);
+  assert.equal(p.some((x) => /URL/.test(x)), true);
+});
+
+const keywordCredentials = () => [
+  `${"password"}: x`,
+  `${"Password"} : hunter2 for staging`,
+  `**${"Password"}:** hunter2`,
+  `"${"password"}": "correct horse"`,
+  `${"client_secret"}: abc123`,
+  `${"GH_TOKEN"}: abc123`,
+  `${"api-key"}: abc123`,
+  `${"passwd"}: hunter2`,
+  `${"pwd"}=hunter2`,
+  `set ${"password"}: letmein.`,
+  `${"password"}:= "hunter2"`,
+];
+
+test("redact removes keyword credentials", () => {
+  for (const c of keywordCredentials()) assert.equal(/hunter2|abc123|horse|letmein|: x$/.test(redact(c)), false, c);
+});
+
+test("redact takes a private phrase whole when it is the value of a credential", () => {
+  const words = ["john smith"];
+  const cases = [
+    `${"password"}: John Smith`,
+    `${"DB_PASSWORD"}=John Smith`,
+    `${"password"}: John\nSmith`,
+    `${"password"}=John\nSmith`,
+    `${"password"}: ${fullwidth("John")} ${fullwidth("Smith")}`,
+  ];
+  for (const c of cases) assert.equal(/john|smith/i.test(redact(c, words).normalize("NFKC")), false, JSON.stringify(c));
+});
+
+test("redact takes a bracketed value, and leaves what it already removed", () => {
+  assert.equal(redact(`${"password"}: [hunter2]`).includes("hunter2"), false);
+  assert.equal(redact(`${"password"}: [redacted]`), `${"password"}: [redacted]`);
+});
+
+test("redact takes values that lint reads as a placeholder or a word", () => {
+  for (const v of ["$ecret99", "{hunter2}", "<hunter2>", "the", "true"]) {
+    assert.equal(redact(`see ${"password"}: ${v}`), "see [redacted]", v);
+  }
+});
+
+test("lint refuses a password that only starts like a variable", async () => {
+  const id = await mineOnce();
+  for (const c of [`${"password"}: $P@ssw0rd9`, `${"password"}: ${"$"}{x}hunter2`, `${"token"}: $abc.def9`]) {
+    assert.equal(lintBody(id, c).some((x) => /keyword credential/.test(x)), true, c);
+  }
+});
+
+test("long runs of the keyword itself do not stall lint", () => {
+  const shape = CREDENTIAL_SHAPES.find(([name]) => name === "keyword credential")[1];
+  const started = Date.now();
+  shape.test(`${`${"password"}:a`.repeat(20_000)} and more`);
+  assert.equal(Date.now() - started < 2000, true);
+});
+
+test("the email and URL rules do not stall on long joined words, and still match", () => {
+  const url = CREDENTIAL_SHAPES.find(([name]) => name === "URL with a password")[1];
+  const joined = "a-".repeat(40_000);
+  const started = Date.now();
+  url.test(joined);
+  scanText(joined);
+  assert.equal(Date.now() - started < 2000, true);
+  const address = `first.last+tag@${"corp"}.io`;
+  for (const t of [`to ${address}`, `(${address})`, `x-${address}`]) assert.equal(scanText(t).length, 1, t);
+  assert.equal(url.test(`see git+https://${"user"}:${"pw"}@host/x`), true);
+});
+
+test("redact and lint find a private word broken by a bare carriage return or a line separator", async () => {
+  writeFileSync(join(home, "settings.json"), JSON.stringify({ privateWords: ["bluebird"] }));
+  const id = await mineOnce();
+  for (const sep of ["\r", "\u2028"]) {
+    assert.match(redact(`Blue${sep}bird`, ["bluebird"]), /^\[private\]$/, JSON.stringify(sep));
+    assert.equal(lintBody(id, `See Blue${sep}bird now.`).some((x) => /private word/.test(x)), true, JSON.stringify(sep));
+  }
+});
+
+test("redact and lint find wrapped private phrases without a marker space", async () => {
+  writeFileSync(join(home, "settings.json"), JSON.stringify({ privateWords: ["project bluebird"] }));
+  const id = await mineOnce();
+  for (const marker of [">", "//"]) {
+    const text = `Project\n${marker}Bluebird`;
+    assert.match(redact(text, ["project bluebird"]), /^\[private\]$/s, marker);
+    assert.equal(lintBody(id, text).some((x) => /private word/.test(x)), true, marker);
+  }
+});
+
+test("lint numbers every wrapped private word by its own line", async () => {
+  writeFileSync(join(home, "settings.json"), JSON.stringify({ privateWords: ["bluebird"] }));
+  const id = await mineOnce();
+  const found = lintBody(id, "Blue\nbird\n\nplain\n\nBlue\nbird").filter((x) => /private word/.test(x));
+  assert.deepEqual(found, ["SKILL.md:6 private word", "SKILL.md:11 private word"]);
+});
+
+test("lint refuses keyword credentials, and accepts placeholders, types and ordinary sentences", async () => {
+  const id = await mineOnce();
+  for (const c of keywordCredentials()) assert.equal(lintBody(id, `${c} pdz-mine-ok`).some((x) => /credential|secret/.test(x)), true, c);
+  const fine = [
+    "password: <your password>",
+    "token: ${{ secrets.GITHUB_TOKEN }}",
+    "token: $TOKEN",
+    "password: [redacted]",
+    "token: string;",
+    "secrets: inherit",
+    "Password: ask the owner.",
+    "Token: the one from the settings page.",
+    "Count the tokens: 500 is plenty.",
+    "Read password::Field in the source.",
+    "**Password:** <your password>",
+    "password: ****",
+    "**Token:** read it from the settings file",
+    "Use a token: it expires in an hour.",
+    "Token: short-lived, scoped and revocable.",
+    "Token: e.g. the one",
+    "Secret: rotate, then revoke it",
+    "password: process.env.DB_PASSWORD",
+    'token: process.env["API_TOKEN"]',
+    "secret: os.environ['SECRET']",
+    'token: os.getenv("TOKEN")',
+    "password: config.password",
+    "token: import.meta.env.VITE_TOKEN,",
+    "secret: self.secret;",
+    "password: `settings.password`",
+    "token: $TOKEN.",
+  ];
+  for (const c of fine) assert.deepEqual(lintBody(id, c), [], c);
+});
+
+test("long runs of blank lines or joined words do not stall the new patterns", () => {
+  const started = Date.now();
+  redact(`project${"\n".repeat(20_000)}x`, ["project bluebird"]);
+  const joined = "a-".repeat(20_000);
+  wordPattern("bluebird", { wrap: true }).test(joined);
+  CREDENTIAL_SHAPES.find(([name]) => name === "keyword credential")[1].test(joined);
+  assert.equal(Date.now() - started < 5000, true);
+});
+
+test("lint lets a marked REST route through, and still refuses a real home folder", async () => {
+  const id = await mineOnce();
+  const route = `GET /${"users"}/42`;
+  for (const r of [route, `DELETE /${"users"}/:id/keys`, `PUT /${"users"}/{userId}`, `Call \`${route}?full=1\` first`]) {
+    assert.deepEqual(lintBody(id, `${r} pdz-mine-ok`), [], r);
+  }
+  assert.equal(lintBody(id, route).some((x) => /home folder/.test(x)), true, "without the marker");
+  const bare = `/${"users"}/1001/Documents`;
+  assert.equal(lintBody(id, `${bare} pdz-mine-ok`).some((x) => /home folder/.test(x)), true, "no HTTP verb before it");
+  const homes = [
+    ["", "Users", "alice"].join("/"),
+    ["", "users", "alice"].join("/"),
+    ["", "home", "42"].join("/"),
+    ["", "Users", "42"].join("/"),
+    ["", "c", "users", "42"].join("/"),
+    ["", "mnt", "c", "users", "42"].join("/"),
+    ["C:", "users", "42"].join("\\"),
+    `${route} from ${["", "c", "users", "alice"].join("/")}`,
+    `${route} and ${["", "home", "alice"].join("/")}`,
+    `${route}/..${["", "home", "alice"].join("/")}`,
+    `${route}/home/${"alice"}`,
+    ["C:", "users", "42"].join("/"),
+    ["D:", "users", "{id}"].join("/"),
+  ];
+  for (const h of homes) assert.equal(lintBody(id, `${h} pdz-mine-ok`).some((x) => /home folder/.test(x)), true, h);
+});
+
+test("redact drops the value when the variable name itself was removed", () => {
+  assert.equal(redact(`${"BLUEBIRD"}=hunter2`, ["bluebird"]).includes("hunter2"), false);
+  assert.equal(redact(`${"BLUEBIRD"} = "correct hunter2"`, ["bluebird"]).includes("hunter2"), false);
+  const long = `${"SERVICE_V2_".repeat(3)}KEY`;
+  assert.equal(redact(`${long}=hunter2`).includes("hunter2"), false);
+});
+
+test("redact leaves no tail of a value that was only partly removed", () => {
+  const pw = "password";
+  const values = [
+    "10.0.0.1,hunter2",
+    "10.0.0.1'hunter2",
+    `${[10, 0, 0, 1].join(".")} hunter2`,
+    `${"aB3dE5gH".repeat(5)}!Zq9hunter2`,
+    '"10.0.0.1 hunter2"',
+    "'[redacted] hunter2'",
+    "[redacted]!hunter2",
+  ];
+  for (const v of values) assert.equal(/hunter2/.test(redact(`${pw}: ${v}`)), false, v);
+  assert.equal(redact(`${"DB_PASSWORD"}="10.0.0.1 hunter2"`).includes("hunter2"), false);
+  for (const v of ["[redacted]", '"[redacted]"', "[redacted],", "[redacted]."]) assert.equal(redact(`${pw}: ${v}`), `${pw}: ${v}`, v);
+});
+
+test("redact removes tails attached after a quoted credential value", () => {
+  const quote = String.fromCharCode(34);
+  for (const value of [quote + quote + "hunter2", quote + "a" + quote + "hunter2", quote + [10, 0, 0, 1].join(".") + quote + "hunter2"]) {
+    assert.equal(/hunter2/.test(redact(`${"password"}: ${value}`)), false, value);
+  }
+});
+
+test("lint refuses quoted credentials whose first token looks like a variable or reference", async () => {
+  const id = await mineOnce();
+  const quote = String.fromCharCode(34);
+  for (const value of ["$TOKEN hunter2", "$a secret123", "env.x hunter2", "self.a correct horse"]) {
+    assert.equal(lintBody(id, `${"password"}: ${quote}${value}${quote}`).some((x) => /keyword credential/.test(x)), true, value);
+  }
+});
+
+test("redact takes a spaced unquoted credential up to the line break", () => {
+  const value = ["alpha", "bravo", "charlie"].join(" ");
+  for (const field of [`${"passphrase"}: `, `${"DB_PASSWORD"}=`]) {
+    for (const newline of ["\n", "\r\n", "\r", "\u2028", "\u2029"]) {
+      assert.equal(redact(`${field}${value}${newline}Keep this line.`), `[redacted]${newline}Keep this line.`);
+    }
+  }
+});
+
+test("redact and lint refuse keyword assignments covered by colon syntax", async () => {
+  const id = await mineOnce();
+  for (const name of ["passphrase", "api-key", "access_key", "private_key"]) {
+    const value = `${name}=hunter2`;
+    assert.equal(redact(value).includes("hunter2"), false, value);
+    assert.equal(lintBody(id, value).some((x) => /credential|secret/.test(x)), true, value);
+  }
+});
+
+test("redact takes a quoted credential through the unescaped closing quote", () => {
+  for (const field of [`${"passphrase"}: `, `${"DB_PASSWORD"}=`]) {
+    for (const quote of ['"', "'"]) {
+      const value = `${quote}alpha\\${quote} bravo charlie${quote}`;
+      assert.equal(redact(`${field}${value} keep this\nKeep this line.`), "[redacted] keep this\nKeep this line.");
+    }
+  }
+});
+
+test("redact keeps the line after an empty credential assignment", () => {
+  const text = `${"DB_PASSWORD"}=\nKeep this line.`;
+  assert.equal(redact(text), text);
 });
