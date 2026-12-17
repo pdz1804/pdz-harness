@@ -34,13 +34,13 @@ The milestone page must show each change when it happens, without an agent remem
 
 | Rule | Value |
 |---|---|
-| Command | `pdz track publish [vX.Y.Z]`; with no version, every open milestone named `vX.Y.Z`. `--dry-run` prints and writes nothing. Refused in files mode |
+| Command | `pdz track publish [vX.Y.Z]`; with no version, every open milestone named `vX.Y.Z`, skipping one whose plan is not on the checked-out branch (exit 0); with a version and no plan it refuses. `--dry-run` prints and writes nothing. Refused in files mode |
 | Where | a block between `<!-- pdz-status:start -->` and `<!-- pdz-status:end -->` in the milestone description; other text is kept |
 | Columns | task id and title (from the committed plan, markdown and `@` escaped), issue, pull request, state. No other free text, never an issue or pull request title |
 | States | ready, in progress, waiting for review, must fix, ready to merge, blocked, needs detail, human, merged, closed |
 | merged or closed | merged only when a merged pull request closed the issue; any other closed issue is "closed" |
-| review split | from the newest trusted verdict on the head commit: none or an older commit is "waiting for review"; `must-fix` and `cannot-verify` are "must fix"; `ready` is "ready to merge" |
-| Trusted | a pull request counts only when its branch is in the same repository; a verdict counts only with `reviewer=agent` from the config's `trustedReviewers` or that pull request's author, or from the review bot named in the config or settings |
+| review split | from the newest trusted agent verdict on the head commit: none or an older commit is "waiting for review"; `must-fix` and `cannot-verify` are "must fix"; `ready` is "ready to merge" |
+| Trusted | an open pull request counts only when its branch is in the same repository; a merged one always counts. A verdict counts only with `reviewer=agent` from the config's `trustedReviewers` or that pull request's author. A review bot's verdict is not read: the merge gate judges it, the page does not |
 | Time | `updated YYYY-MM-DD HH:mm (UTC+hh:mm)` in the zone set by `timezone` in `.pdz/config.json` (an IANA name), labelled UTC when unset; an unknown zone is an error |
 | No change | the description is written only when the table differs, so the time means "last change" |
 | Cut-off lists | a query that returns its limit is an error, never a partial table |
@@ -69,7 +69,7 @@ The milestone page must show each change when it happens, without an agent remem
 | T2 | Lead skill: start the status timer at the first hand-out, keep it, remove it at the end | skills/pdz-leading/SKILL.md, tests/checks.test.mjs | T1, T4 | skill-check, a checks.test.mjs case that the 2 to 5 minute range is in the skill | the Report and Loop sections carry every row of the chat table | #67 |
 | T6 | `pdz track publish` | scripts/track.mjs, scripts/merge-gate.mjs, scripts/lib/verdict.mjs, tests/track.test.mjs, tests/merge-gate.test.mjs | T1 | made-up data covers every state, an outside fork, an untrusted verdict, escaping, the zone, and no write on no change | each row of the GitHub table has a test | #68 |
 | T3 | Other long waits report on the same cadence | skills/pdz-cooking/SKILL.md, skills/pdz-shipping/SKILL.md | T2 | skill-check | waiting on CI, a review or a deploy points to the lead's cadence; the existing 30 second CI poll and bot time limits stay | #69 |
-| T7 | Workflows that run publish on every event, added by setup to tracked repos; `track check` says so when a status label may still be being cleared (#64) | .github/workflows/status.yml, .github/workflows/status-signal.yml, .pdz/config.json, skills/pdz-setup, skills/pdz-ticketing, scripts/track.mjs, tests/track.test.mjs, tests/checks.test.mjs | T6, T2 | tests that the writer never checks out pull request code and has no other write permission; zizmor on both copies | on the next real pull request after the merge, opening, reviewing and merging each change the page with no agent step | #70 |
+| T7 | Workflows that run publish on every event, added by setup to tracked repos; `track check` says so when a status label may still be being cleared (#64) | .github/workflows/status.yml, .github/workflows/status-signal.yml, .github/workflows/ci.yml, .pdz/config.json, skills/pdz-setup, skills/pdz-ticketing, scripts/track.mjs, tests/track.test.mjs, tests/checks.test.mjs | T6, T2 | tests that the writer never checks out pull request code and has no other write permission; zizmor on both copies; `track check` on an issue closed minutes ago with a status label | on the next real pull request after the merge, opening, reviewing and merging each change the page with no agent step; `track check` says a status label on a just-closed issue may still be being cleared (#64) | #70 |
 | T5 | Release docs | README.md, CHANGELOG.md, docs/releases/v0.4.0.md, package.json, .claude-plugin/plugin.json | T3, T4, T7 | npm run check, install into an empty home | the documents name what ships | #71 |
 
 Run at the same time, at most two: T1 with T4, then T2 with T6, then T3 with T7. T5 alone. No pair shares a file.
@@ -82,7 +82,7 @@ Run at the same time, at most two: T1 with T4, then T2 with T6, then T3 with T7.
 | The timer outlives the work | a report arrives after the final report | remove it by its id |
 | A host has no timer | the lead says so in its first report | report at each step instead |
 | A workflow with write access runs on outside pull requests | security review of both workflows | delete the two workflow files |
-| A failed status run blocks merges | the merge gate names the job | fix it, or delete the workflows by pull request |
+| A failed status run blocks merges, also on the pull request that repairs it, because it runs the default branch's file | the merge gate names the job | disable the workflow (`gh workflow disable`), push a new commit, merge the fix, enable it again |
 
 ## Release check
 
