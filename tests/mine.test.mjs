@@ -706,6 +706,16 @@ test("redact and lint find a private word broken by a bare carriage return or a 
   }
 });
 
+test("redact and lint find wrapped private phrases without a marker space", async () => {
+  writeFileSync(join(home, "settings.json"), JSON.stringify({ privateWords: ["project bluebird"] }));
+  const id = await mineOnce();
+  for (const marker of [">", "//"]) {
+    const text = `Project\n${marker}Bluebird`;
+    assert.match(redact(text, ["project bluebird"]), /^\[private\]$/s, marker);
+    assert.equal(lintBody(id, text).some((x) => /private word/.test(x)), true, marker);
+  }
+});
+
 test("lint numbers every wrapped private word by its own line", async () => {
   writeFileSync(join(home, "settings.json"), JSON.stringify({ privateWords: ["bluebird"] }));
   const id = await mineOnce();
@@ -806,12 +816,36 @@ test("redact leaves no tail of a value that was only partly removed", () => {
   for (const v of ["[redacted]", '"[redacted]"', "[redacted],", "[redacted]."]) assert.equal(redact(`${pw}: ${v}`), `${pw}: ${v}`, v);
 });
 
+test("redact removes tails attached after a quoted credential value", () => {
+  const quote = String.fromCharCode(34);
+  for (const value of [quote + quote + "hunter2", quote + "a" + quote + "hunter2", quote + [10, 0, 0, 1].join(".") + quote + "hunter2"]) {
+    assert.equal(/hunter2/.test(redact(`${"password"}: ${value}`)), false, value);
+  }
+});
+
+test("lint refuses quoted credentials whose first token looks like a variable or reference", async () => {
+  const id = await mineOnce();
+  const quote = String.fromCharCode(34);
+  for (const value of ["$TOKEN hunter2", "$a secret123", "env.x hunter2", "self.a correct horse"]) {
+    assert.equal(lintBody(id, `${"password"}: ${quote}${value}${quote}`).some((x) => /keyword credential/.test(x)), true, value);
+  }
+});
+
 test("redact takes a spaced unquoted credential up to the line break", () => {
   const value = ["alpha", "bravo", "charlie"].join(" ");
   for (const field of [`${"passphrase"}: `, `${"DB_PASSWORD"}=`]) {
     for (const newline of ["\n", "\r\n", "\r", "\u2028", "\u2029"]) {
       assert.equal(redact(`${field}${value}${newline}Keep this line.`), `[redacted]${newline}Keep this line.`);
     }
+  }
+});
+
+test("redact and lint refuse keyword assignments covered by colon syntax", async () => {
+  const id = await mineOnce();
+  for (const name of ["passphrase", "api-key", "access_key", "private_key"]) {
+    const value = `${name}=hunter2`;
+    assert.equal(redact(value).includes("hunter2"), false, value);
+    assert.equal(lintBody(id, value).some((x) => /credential|secret/.test(x)), true, value);
   }
 });
 

@@ -69,6 +69,18 @@ test("private-check finds a private word split by invisible characters or writte
   assert.equal(found(`Bluebird ${[..."pdz-private-ok"].map((ch) => String.fromCodePoint(ch.codePointAt(0) + 0xfee0)).join("")}`), 1);
 });
 
+test("private-check folds compatibility forms before applying rules and private words", () => {
+  const wideEmail = [...`alice@${"corp"}.io`].map((ch) => {
+    const code = ch.codePointAt(0);
+    return String.fromCodePoint(code === 0x40 ? 0xff20 : code >= 0x61 && code <= 0x7a ? code + 0xfee0 : code);
+  }).join("");
+  assert.equal(scanText(`x ${wideEmail} y`).some((f) => f.rule === "email address"), true);
+  const wideDrive = `${String.fromCodePoint(0xff24)}：\\${String.fromCodePoint(0xff53)}ecret`;
+  assert.equal(scanText(wideDrive).some((f) => f.rule === "drive path"), true);
+  const nfd = "cafe\u0301";
+  assert.equal(scanText("CAFÉ", { words: [nfd] }).some((f) => f.rule === "private word"), true);
+});
+
 const msg = (s) => `${s}\n`;
 
 test("commit-msg accepts a conventional message with the configured trailer", () => {

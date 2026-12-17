@@ -22,12 +22,12 @@ const REFERENCE =
 // Words that follow a keyword in prose, type declarations and settings, and placeholders, are not values.
 const NOT_A_VALUE = [
   "(?![\"']?(?:[<{\\[]|\\*{3}))",
-  `(?![\"'\`]?(?:${VARIABLE}|${REFERENCE})${WHOLE})`,
+  `(?!(?:\"(?:${VARIABLE}|${REFERENCE})\"|'(?:${VARIABLE}|${REFERENCE})'|\`(?:${VARIABLE}|${REFERENCE})\`|(?:${VARIABLE}|${REFERENCE}))${WHOLE})`,
   "(?!(?:the|an?|your|see|ask)\\s)",
   "(?!(?:string|number|boolean|true|false|null|none|undefined|inherit|required|optional|redacted)(?![^\\s,;|)\\]}]))",
 ].join("");
-const KEYWORD =
-  "(?<![A-Za-z0-9_-])[A-Za-z0-9_-]*(?:password|passwd|passphrase|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key)[\"'*`]*[ \\t]*:(?!:)=?[* \\t]*";
+const KEYWORD_NAME = "(?<![A-Za-z0-9_-])[A-Za-z0-9_-]*(?:password|passwd|passphrase|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key)";
+const KEYWORD = `${KEYWORD_NAME}[\"'*\`]*[ \\t]*:(?!:)=?[* \\t]*`;
 const FIRST = "[^\\s\"'*=]";
 const REST = "[^\\s\"']";
 // Lint blocks a draft with no way to mark it through, so there a plain word counts only when nothing follows it; anything
@@ -41,7 +41,7 @@ const KEYWORD_CREDENTIAL = new RegExp(
   ].join("|")})`,
   "i",
 );
-const ASSIGNMENT = /\b[A-Za-z0-9_]*(?:API_?KEY|TOKEN|SECRET|PASSWORD|PASSWD|PWD)\s*=\s*\S+/i;
+const ASSIGNMENT = new RegExp(`${KEYWORD_NAME}\\s*=\\s*\\S+`, "i");
 
 // Credential shapes with few false positives, so lint can refuse them outright.
 export const CREDENTIAL_SHAPES = [
@@ -67,15 +67,15 @@ const EXTRA = [
 ];
 
 // An unquoted value can contain spaces, but an empty assignment must leave the next line alone.
-const QUOTED_VALUE = /"(?:[^"\\\r\n\u2028\u2029]|\\.)*"|'(?:[^'\\\r\n\u2028\u2029]|\\.)*'/.source;
+const QUOTED_VALUE = /(?:"(?:[^"\\\r\n\u2028\u2029]|\\.)*"|'(?:[^'\\\r\n\u2028\u2029]|\\.)*')/.source;
 const SET_TO = `[ \\t]*=[ \\t]*(?:${QUOTED_VALUE}\\S*|(?=\\S).+)`;
 // An earlier rule may have replaced just the first word, so a bare marker is spared only at the end of the line.
 const MARK_ONLY = /(?!(?:"\[redacted\]"|'\[redacted\]'|`\[redacted\]`)[.,;)\]}]*(?:\s|$)|\[redacted\][.,;)\]}]*[ \t]*$)/.source;
 // Run after private words so the value is removed even if the variable name was replaced.
 const VALUES = [
   new RegExp(`(?:\\b[A-Z][A-Z0-9_]{2,}|\\[(?:private|redacted)\\])${SET_TO}`, "g"),
-  new RegExp(`\\b[A-Za-z0-9_]*(?:API_?KEY|TOKEN|SECRET|PASSWORD|PASSWD|PWD)${SET_TO}`, "gi"),
-  new RegExp(`${KEYWORD}${MARK_ONLY}(?:${QUOTED_VALUE}|[^\\s*=].*)`, "gim"),
+  new RegExp(`${KEYWORD_NAME}${SET_TO}`, "gi"),
+  new RegExp(`${KEYWORD}${MARK_ONLY}(?:${QUOTED_VALUE}\\S*|[^\\s*=].*)`, "gim"),
 ];
 
 // A rule matches only the start of a path or address; the tail goes too, or half of it would stay.
