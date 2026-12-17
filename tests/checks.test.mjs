@@ -59,6 +59,16 @@ test("private-check refuses the owner's private words, ignoring case", () => {
   assert.equal(scanText("gift for Su.", { words: ["su"] }).length, 1);
 });
 
+test("private-check finds a private word split by invisible characters or written in another width", () => {
+  const wide = [..."Bluebird"].map((ch) => String.fromCodePoint(ch.codePointAt(0) + 0xfee0)).join("");
+  const found = (text, word = "bluebird") => scanText(text, { words: [word] }).length;
+  for (const text of ["Blue\u200bbird", "Blue\u00adbird", wide, "x\u200bBluebird", "Bluebird\u2122"]) assert.equal(found(text), 1, JSON.stringify(text));
+  assert.equal(found("Project\u200bBluebird", "project bluebird"), 1);
+  assert.equal(found("Blue bird"), 0);
+  assert.equal(found(`${wide} pdz-private-ok`), 0);
+  assert.equal(found(`Bluebird ${[..."pdz-private-ok"].map((ch) => String.fromCodePoint(ch.codePointAt(0) + 0xfee0)).join("")}`), 1);
+});
+
 const msg = (s) => `${s}\n`;
 
 test("commit-msg accepts a conventional message with the configured trailer", () => {

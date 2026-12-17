@@ -564,3 +564,125 @@ test("exemplars repeated across sessions are listed once", async () => {
   const r = await runMine({ now: NOW });
   assert.equal(r.candidates[0].exemplars.length, 1);
 });
+
+const BASE = "---\nname: weekly-report\ndescription: Use when needed. Not for ad hoc summaries.\n---\n\n";
+const lintBody = (id, body) => {
+  draftOf(id, { "SKILL.md": `${BASE}${body}\n` });
+  return lintDraft(id).problems;
+};
+const fullwidth = (s) => [...s].map((c) => String.fromCodePoint(c.codePointAt(0) + 0xfee0)).join("");
+
+const otherHomes = () => [
+  ["/cygdrive", "c", "Users", "alice", "proj"].join("/"),
+  ["", "usr", "home", "alice", "proj"].join("/"),
+  ["", "var", "home", "alice", "proj"].join("/"),
+  ["", "Users", "alice", "proj"].join("\\"),
+  ["", "Users", "alice", "proj"].join("\\\\"),
+];
+
+test("redact removes Cygwin, /usr/home, /var/home and drive-less home folders", () => {
+  for (const p of otherHomes()) assert.equal(/alice|proj/.test(redact(`see ${p} end`)), false, p);
+});
+
+test("lint refuses Cygwin, /usr/home, /var/home and drive-less home folders", async () => {
+  const id = await mineOnce();
+  for (const p of otherHomes()) assert.equal(lintBody(id, `Look in ${p} now. pdz-mine-ok`).some((x) => /home folder/.test(x)), true, p);
+});
+
+const splitWords = () => [
+  ["zero-width space", "Blue​bird"],
+  ["zero-width joiners", "Bl‌ue‍bi⁠rd﻿"],
+  ["soft hyphen", "Blue­bird"],
+  ["fullwidth", fullwidth("Bluebird")],
+  ["line break", "Blue\nbird"],
+  ["hyphenated line break", "Blue-\nbird"],
+  ["quoted line break", "> Blue\n> bird"],
+];
+
+test("redact finds a private word that is split or written in another width", () => {
+  for (const [kind, text] of splitWords()) {
+    assert.match(redact(`see ${text} now`, ["bluebird"]), /\[private\]/, kind);
+  }
+  assert.match(redact("Project\nBluebird", ["project bluebird"]), /^\[private\]$/);
+  assert.match(redact("Project​Bluebird", ["project bluebird"]), /^\[private\]$/);
+  assert.match(redact("x​Bluebird", ["bluebird"]), /\[private\]/, "an invisible character before the word");
+  assert.match(redact("Bluebird™", ["bluebird"]), /\[private\]/);
+});
+
+test("redact leaves no allow marker behind, however it was spelled", () => {
+  for (const m of [fullwidth("pdz-mine-ok"), "pdz-mine​-ok"]) {
+    assert.equal(/pdz-mine-ok/.test(redact(`a ${m} b`).normalize("NFKC").replace(/​/g, "")) && m !== "pdz-mine​-ok", false, m);
+  }
+});
+
+test("lint refuses a private word that is split or written in another width", async () => {
+  writeFileSync(join(home, "settings.json"), JSON.stringify({ privateWords: ["bluebird", "project heron"] }));
+  const id = await mineOnce();
+  for (const [kind, text] of [...splitWords(), ["phrase over lines", "Project\nHeron"]]) {
+    assert.equal(lintBody(id, `See ${text} now. pdz-mine-ok`).some((x) => /private word/.test(x)), true, kind);
+  }
+  assert.deepEqual(lintBody(id, "Blue skies.\nBirds sing."), []);
+});
+
+test("a marker in another width does not exempt a line", async () => {
+  const id = await mineOnce();
+  const p = lintBody(id, `See https://example.org/page ${fullwidth("pdz-mine-ok")}`);
+  assert.equal(p.some((x) => /URL/.test(x)), true);
+});
+
+const keywordCredentials = () => [
+  `${"password"}: x`,
+  `${"Password"} : hunter2 for staging`,
+  `**${"Password"}:** hunter2`,
+  `"${"password"}": "correct horse"`,
+  `${"client_secret"}: abc123`,
+  `${"GH_TOKEN"}: abc123`,
+  `${"api-key"}: abc123`,
+  `${"passwd"}: hunter2`,
+  `${"pwd"}=hunter2`,
+  `${"password"}:= "hunter2"`,
+];
+
+test("redact removes keyword credentials", () => {
+  for (const c of keywordCredentials()) assert.equal(/hunter2|abc123|horse|: x$/.test(redact(c)), false, c);
+});
+
+test("lint refuses keyword credentials, and accepts placeholders, types and prose", async () => {
+  const id = await mineOnce();
+  for (const c of keywordCredentials()) assert.equal(lintBody(id, `${c} pdz-mine-ok`).some((x) => /credential|secret/.test(x)), true, c);
+  const fine = [
+    "password: <your password>",
+    "token: ${{ secrets.GITHUB_TOKEN }}",
+    "token: $TOKEN",
+    "password: [redacted]",
+    "token: string;",
+    "secrets: inherit",
+    "Password: ask the owner.",
+    "Token: the one from the settings page.",
+    "Count the tokens: 500 is plenty.",
+    "Read password::Field in the source.",
+  ];
+  for (const c of fine) assert.deepEqual(lintBody(id, c), [], c);
+});
+
+test("lint lets a marked REST route through, and still refuses a real home folder", async () => {
+  const id = await mineOnce();
+  const route = `GET /${"users"}/42`;
+  for (const r of [route, `DELETE /${"users"}/:id/keys`, `PUT /${"users"}/{userId}`, `Call \`${route}?full=1\` first`]) {
+    assert.deepEqual(lintBody(id, `${r} pdz-mine-ok`), [], r);
+  }
+  assert.equal(lintBody(id, route).some((x) => /home folder/.test(x)), true, "without the marker");
+  const homes = [
+    ["", "Users", "alice"].join("/"),
+    ["", "users", "alice"].join("/"),
+    ["", "home", "42"].join("/"),
+    ["", "Users", "42"].join("/"),
+    ["", "c", "users", "42"].join("/"),
+    ["", "mnt", "c", "users", "42"].join("/"),
+    ["C:", "users", "42"].join("\\"),
+    `${route} from ${["", "c", "users", "alice"].join("/")}`,
+    `${route} and ${["", "home", "alice"].join("/")}`,
+    `${route}/..${["", "home", "alice"].join("/")}`,
+  ];
+  for (const h of homes) assert.equal(lintBody(id, `${h} pdz-mine-ok`).some((x) => /home folder/.test(x)), true, h);
+});
