@@ -1,0 +1,14 @@
+name: status-signal
+
+on:
+  pull_request_review: # zizmor: ignore[dangerous-triggers] this workflow has no permissions, checkout or untrusted commands
+    types: [submitted, edited, dismissed]
+
+permissions: {}
+
+jobs:
+  signal:
+    runs-on: ubuntu-latest
+    timeout-minutes: 1
+    steps:
+      - run: echo review event received

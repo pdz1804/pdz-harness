@@ -175,6 +175,26 @@ test("the status workflow in this repo is the copy pdz-setup hands out", () => {
   const repo = readFileSync(new URL("../.github/workflows/clear-status.yml", import.meta.url), "utf8");
   const asset = readFileSync(new URL("../skills/pdz-setup/assets/clear-status.yml", import.meta.url), "utf8");
   assert.equal(asset, repo, "run: cp .github/workflows/clear-status.yml skills/pdz-setup/assets/");
+  for (const name of ["status.yml", "status-signal.yml"]) {
+    const checkedIn = readFileSync(new URL(`../.github/workflows/${name}`, import.meta.url), "utf8");
+    const handedOut = readFileSync(new URL(`../skills/pdz-setup/assets/${name}`, import.meta.url), "utf8");
+    assert.equal(handedOut, checkedIn, `run: cp .github/workflows/${name} skills/pdz-setup/assets/`);
+  }
+});
+
+test("the status writer is default-branch-only and narrowly permitted", () => {
+  const text = readFileSync(new URL("../.github/workflows/status.yml", import.meta.url), "utf8");
+  assert.match(text, /pull_request_target:/);
+  assert.match(text, /ref: \$\{\{ github\.event\.repository\.default_branch \}\}/);
+  assert.doesNotMatch(text, /ref:\s*\$\{\{\s*github\.event\.pull_request\.head/);
+  assert.match(text, /contents: read/);
+  assert.match(text, /pull-requests: read/);
+  assert.match(text, /issues: write/);
+  assert.doesNotMatch(text, /contents: write|pull-requests: write|actions: write/);
+  assert.match(text, /cancel-in-progress: false/);
+  assert.match(text, /timeout-minutes:/);
+  assert.doesNotMatch(text, /run:.*github\.event\./);
+  assert.match(text, /actions\/checkout@[0-9a-f]{40}/);
 });
 
 test("every real skill passes skill-check", async () => {

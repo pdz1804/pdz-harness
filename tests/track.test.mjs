@@ -182,6 +182,15 @@ test("drift names each record somebody forgot", () => {
   assert.equal(check({ gh: fake() }).status, "ok");
 });
 
+test("check gives the clear-status workflow time after a recent close", () => {
+  const now = Date.parse("2026-03-04T12:00:00Z");
+  const gh = fake({ issues: [task(3, { state: "CLOSED", closedAt: "2026-03-04T11:56:00Z", ...label("status:in-progress") })] });
+  const result = check({ gh, now });
+  assert.match(result.reasons.join("\n"), /may still be being cleared/);
+  const old = check({ gh, now: Date.parse("2026-03-04T12:20:00Z") });
+  assert.match(old.reasons.join("\n"), /remove it/);
+});
+
 test("the board is skipped, not failed, when the token has no project scope", () => {
   const gh = {
     text: () => "o/r\n",

@@ -134,7 +134,7 @@ function refusePrivate(texts, words) {
 }
 
 // A list cut off at the limit would make a second copy of whatever fell outside it, so it is refused.
-export function listIssues(gh, release, fields = "number,title,state,body,labels,milestone,createdAt", repo) {
+export function listIssues(gh, release, fields = "number,title,state,body,labels,milestone,createdAt,closedAt", repo) {
   const limit = release ? LIMIT : ALL;
   const found = gh.json(["issue", "list", "--state", "all", "--limit", String(limit), "--json", fields, ...(release ? ["--milestone", release] : []), ...(repo ? ["--repo", repo] : [])]) ?? [];
   if (found.length >= limit) throw new Error(`more than ${limit - 1} issues${release ? ` in ${release}` : ""}: the list is incomplete, so nothing was done`);
@@ -265,7 +265,9 @@ export function move({ gh, number, to, note, words = [] }) {
 }
 
 // Records drift when somebody forgets to close something. Each line says what to do about it.
-export function findDrift({ issues, milestones, merged, since }) {
+export const CLEAR_STATUS_GRACE_MINUTES = 10;
+
+export function findDrift({ issues, milestones, merged, since, now = Date.now() }) {
   const out = [];
   const tracked = issues.filter((i) => MARKER.test(i.body ?? ""));
   for (const parent of tracked.filter((i) => MARKER.exec(i.body)[2] === "release")) {
@@ -273,7 +275,14 @@ export function findDrift({ issues, milestones, merged, since }) {
     const open = tracked.filter((i) => MARKER.exec(i.body)[1] === release && i.number !== parent.number && i.state === "OPEN");
     if (parent.state === "CLOSED" && open.length) out.push(`#${parent.number} is closed but ${open.length} task(s) of ${release} are open: close them or reopen it`);
   }
-  for (const i of tracked) if (i.state === "CLOSED" && names(i).some((n) => n.startsWith("status:"))) out.push(`#${i.number} is closed but still carries a status label: remove it`);
+  for (const i of tracked) {
+    if (i.state !== "CLOSED" || !names(i).some((n) => n.startsWith("status:"))) continue;
+    const closed = Date.parse(i.closedAt ?? "");
+    const recent = Number.isFinite(closed) && now >= closed && now - closed < CLEAR_STATUS_GRACE_MINUTES * 60_000;
+    out.push(recent
+      ? `#${i.number} was closed recently and still carries a status label: it may still be being cleared by the workflow; check again shortly`
+      : `#${i.number} is closed but still carries a status label: remove it`);
+  }
   for (const m of milestones) if (m.state === "open" && m.open_issues === 0 && m.closed_issues > 0) out.push(`milestone ${m.title} has no open issue: release it, or plan more work under it`);
   for (const p of merged) {
     if (since && p.mergedAt < since) continue;
@@ -282,7 +291,7 @@ export function findDrift({ issues, milestones, merged, since }) {
   return out;
 }
 
-export function check({ gh }) {
+export function check({ gh, now = Date.now() }) {
   const issues = listIssues(gh);
   const slug = slugOf(gh);
   const milestones = milestonesOf(gh, slug);
@@ -290,7 +299,7 @@ export function check({ gh }) {
   // any issue that merely mentions the words, so the marker itself decides.
   const first = issues.filter((i) => MARKER.test(i.body ?? "")).map((i) => i.createdAt).sort();
   const merged = first.length ? (gh.json(["pr", "list", "--state", "merged", "--limit", "100", "--json", "number,mergedAt,labels,closingIssuesReferences"]) ?? []) : [];
-  const reasons = findDrift({ issues, milestones, merged, since: first[0] });
+  const reasons = findDrift({ issues, milestones, merged, since: first[0], now });
   return { status: reasons.length ? "blocked" : "ok", title: reasons.length ? `${reasons.length} record(s) out of date` : "records agree", reasons };
 }
 
@@ -587,7 +596,7 @@ export async function main(argv, deps = {}) {
     const [number, to] = positionals;
     if (!/^\d+$/.test(number ?? "")) throw new Error("usage: track move <issue> <in-progress|blocked|needs-detail|ready> [--note <text>]");
     result = move({ gh, number: Number(number), to, note: values.note, words });
-  } else if (cmd === "check") result = check({ gh });
+  } else if (cmd === "check") result = check({ gh, now: deps.now });
   else if (cmd === "release") result = release({ gh, version: positionals[0], close: values.close });
   else if (cmd === "board") {
     const { board } = await import("./lib/board.mjs");

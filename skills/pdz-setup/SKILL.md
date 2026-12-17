@@ -103,6 +103,7 @@ The default is `"tracker": "files"` in `.pdz/config.json`: the plan holds each t
 - run `pdz track labels`;
 - add [the task form](assets/issue-task.yml) as `.github/ISSUE_TEMPLATE/task.yml`, and bug and feature forms;
 - add [the status workflow](assets/clear-status.yml) as `.github/workflows/clear-status.yml`, so a closed issue drops its `status:` label;
+- add [the status writer](assets/status.yml) and [review signal](assets/status-signal.yml) as `.github/workflows/status.yml` and `.github/workflows/status-signal.yml`. They publish the milestone table from the default branch on issue, pull request, comment and review events. Keep both files byte-for-byte identical to these assets;
 - add `Closes #` to the pull request template (only for `github`; leave it out for `files`);
 - offer `pdz track board`.
 
