@@ -665,6 +665,12 @@ test("redact takes a bracketed value, and leaves what it already removed", () =>
   assert.equal(redact(`${"password"}: [redacted]`), `${"password"}: [redacted]`);
 });
 
+test("redact takes values that lint reads as a placeholder or a word", () => {
+  for (const v of ["$ecret99", "{hunter2}", "<hunter2>", "the", "true"]) {
+    assert.equal(redact(`see ${"password"}: ${v}`), "see [redacted]", v);
+  }
+});
+
 test("lint refuses a password that only starts like a variable", async () => {
   const id = await mineOnce();
   for (const c of [`${"password"}: $P@ssw0rd9`, `${"password"}: ${"$"}{x}hunter2`, `${"token"}: $abc.def9`]) {
