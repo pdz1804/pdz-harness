@@ -7,6 +7,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { makeGh } from "../scripts/lib/cli.mjs";
 import { check, evaluate, gather, main, parseJsonStream } from "../scripts/merge-gate.mjs";
+import { lastVerdict } from "../scripts/lib/verdict.mjs";
 
 const SHA = "a".repeat(40);
 const OLD = "b".repeat(40);
@@ -503,4 +504,10 @@ test("main: a bad tracker setting exits 1 even when everything else is ready", a
     assert.equal(r.code, 1);
     assert.match(r.out, /must be exactly/);
   });
+});
+
+test("the verdict marker reader takes the last whole line and needs a full sha", () => {
+  assert.deepEqual(lastVerdict(`${marker("must-fix", OLD)}\n${marker("ready")}`), { verdict: "ready", sha: SHA, reviewer: "agent" });
+  assert.equal(lastVerdict(marker("ready", "abc123")), null);
+  assert.equal(lastVerdict("ready"), null);
 });
