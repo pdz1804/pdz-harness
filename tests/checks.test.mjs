@@ -233,6 +233,22 @@ test("status refreshes on milestone and PR changes and restricts review signals"
   assert.doesNotMatch(signal, /^\s*(?:- )?uses:/m);
 });
 
+test("review signals succeed for every review and only trusted runs can trigger the publisher", () => {
+  const signal = workflow("status-signal");
+  const signalJob = signal.split("\njobs:\n  signal:\n")[1];
+  assert.ok(signalJob);
+  assert.doesNotMatch(signalJob, /^ {4}if:/m);
+  assert.match(signalJob, /\n    steps:\n      - run: echo review event received\n$/);
+
+  const runName = signal.split("\non:\n")[0];
+  assert.match(runName, /^run-name: >-/m);
+  assert.match(runName, /head\.repo\.full_name == github\.repository &&/);
+  assert.match(runName, /review\.author_association\) \|\|\n\s*contains\(fromJSON\(vars\.PDZ_STATUS_REVIEWERS \|\| '\[\]'\), github\.event\.review\.user\.login\)\) &&\n\s*'Trusted review' \|\| 'Ignored review'/);
+
+  const publishCondition = workflow("status").split("\n  publish:\n")[1].split("\n    permissions:")[0];
+  assert.match(publishCondition, /workflow_run\.head_repository\.full_name == github\.repository &&\n\s*github\.event\.workflow_run\.display_title == 'Trusted review'\)\)/);
+});
+
 test("CI scans each shipped workflow asset without submitting the Issue Forms", () => {
   const scan = runCommands(workflow("ci")).find((command) => command.includes("uvx zizmor"));
   assert.ok(scan);
