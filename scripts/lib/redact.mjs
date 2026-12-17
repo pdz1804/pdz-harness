@@ -30,22 +30,17 @@ const KEYWORD =
   "(?<![A-Za-z0-9_-])[A-Za-z0-9_-]*(?:password|passwd|passphrase|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key)[\"'*`]*[ \\t]*:(?!:)=?[* \\t]*";
 const FIRST = "[^\\s\"'*=]";
 const REST = "[^\\s\"']";
-const QUOTED = `"[^"\\r\\n]+"|'[^'\\r\\n]+'`;
-const keywordShape = (exempt, value) => new RegExp(`${KEYWORD}${exempt}(?:${QUOTED}|${value})`, "i");
 // Lint blocks a draft with no way to mark it through, so there a plain word counts only when nothing follows it; anything
 // more reads as a sentence. Lint only tests, so each length is capped, or a long run of keywords is scanned once per keyword.
-const KEYWORD_CREDENTIAL = keywordShape(
-  NOT_A_VALUE,
-  [
+const KEYWORD_CREDENTIAL = new RegExp(
+  `${KEYWORD}${NOT_A_VALUE}(?:${[
+    `"[^"\\r\\n]+"|'[^'\\r\\n]+'`,
     `(?=${REST}{0,256}[0-9@#$%^&+=_~|\\\\/])${FIRST}${REST}{0,256}`,
     `${FIRST}${REST}{0,256}(?=[ \\t]*(?:$|\\|))`,
     `${FIRST}${REST}{256}`,
-  ].join("|"),
+  ].join("|")})`,
+  "i",
 );
-// Redaction takes everything up to a space, since dropping too much from a transcript costs nothing. It spares only a value
-// that is its own mark and nothing else: an earlier rule may have removed just the start of one.
-const MARK_ONLY = "(?!(?:\"\\[redacted\\]\"|'\\[redacted\\]'|`?\\[redacted\\]`?)[.,;)\\]}]*(?:\\s|$))";
-const KEYWORD_ANY = keywordShape(MARK_ONLY, `${FIRST}\\S*`);
 const ASSIGNMENT = /\b[A-Za-z0-9_]*(?:API_?KEY|TOKEN|SECRET|PASSWORD|PASSWD|PWD)\s*=\s*\S+/i;
 
 // Credential shapes with few false positives, so lint can refuse them outright.
@@ -71,13 +66,16 @@ const EXTRA = [
   /(?<![A-Za-z0-9+/_-])(?=[A-Za-z0-9+/_-]{32,})(?=[A-Za-z0-9+/_-]*\d)(?=[A-Za-z0-9+/_-]*[A-Za-z])[A-Za-z0-9+/_-]{32,}(?![A-Za-z0-9+/_-])/g,
 ];
 
-// These take the word after a keyword. They run after the private words, or half of a two-word name would be left behind.
-// An earlier rule may already have replaced the variable name, and a quoted value can hold spaces.
-const SET_TO = "\\s*=\\s*(?=\\S)(?:\"[^\"\\r\\n]*\"|'[^'\\r\\n]*')?\\S*";
+// An unquoted value can contain spaces, but an empty assignment must leave the next line alone.
+const QUOTED_VALUE = /"(?:[^"\\\r\n\u2028\u2029]|\\.)*"|'(?:[^'\\\r\n\u2028\u2029]|\\.)*'/.source;
+const SET_TO = `[ \\t]*=[ \\t]*(?:${QUOTED_VALUE}\\S*|(?=\\S).+)`;
+// An earlier rule may have replaced just the first word, so a bare marker is spared only at the end of the line.
+const MARK_ONLY = /(?!(?:"\[redacted\]"|'\[redacted\]'|`\[redacted\]`)[.,;)\]}]*(?:\s|$)|\[redacted\][.,;)\]}]*[ \t]*$)/.source;
+// Run after private words so the value is removed even if the variable name was replaced.
 const VALUES = [
   new RegExp(`(?:\\b[A-Z][A-Z0-9_]{2,}|\\[(?:private|redacted)\\])${SET_TO}`, "g"),
   new RegExp(`\\b[A-Za-z0-9_]*(?:API_?KEY|TOKEN|SECRET|PASSWORD|PASSWD|PWD)${SET_TO}`, "gi"),
-  new RegExp(KEYWORD_ANY.source, `${KEYWORD_ANY.flags}g`),
+  new RegExp(`${KEYWORD}${MARK_ONLY}(?:${QUOTED_VALUE}|[^\\s*=].*)`, "gim"),
 ];
 
 // A rule matches only the start of a path or address; the tail goes too, or half of it would stay.

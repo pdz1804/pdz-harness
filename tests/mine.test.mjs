@@ -795,6 +795,7 @@ test("redact leaves no tail of a value that was only partly removed", () => {
   const values = [
     "10.0.0.1,hunter2",
     "10.0.0.1'hunter2",
+    `${[10, 0, 0, 1].join(".")} hunter2`,
     `${"aB3dE5gH".repeat(5)}!Zq9hunter2`,
     '"10.0.0.1 hunter2"',
     "'[redacted] hunter2'",
@@ -803,4 +804,27 @@ test("redact leaves no tail of a value that was only partly removed", () => {
   for (const v of values) assert.equal(/hunter2/.test(redact(`${pw}: ${v}`)), false, v);
   assert.equal(redact(`${"DB_PASSWORD"}="10.0.0.1 hunter2"`).includes("hunter2"), false);
   for (const v of ["[redacted]", '"[redacted]"', "[redacted],", "[redacted]."]) assert.equal(redact(`${pw}: ${v}`), `${pw}: ${v}`, v);
+});
+
+test("redact takes a spaced unquoted credential up to the line break", () => {
+  const value = ["alpha", "bravo", "charlie"].join(" ");
+  for (const field of [`${"passphrase"}: `, `${"DB_PASSWORD"}=`]) {
+    for (const newline of ["\n", "\r\n", "\r", "\u2028", "\u2029"]) {
+      assert.equal(redact(`${field}${value}${newline}Keep this line.`), `[redacted]${newline}Keep this line.`);
+    }
+  }
+});
+
+test("redact takes a quoted credential through the unescaped closing quote", () => {
+  for (const field of [`${"passphrase"}: `, `${"DB_PASSWORD"}=`]) {
+    for (const quote of ['"', "'"]) {
+      const value = `${quote}alpha\\${quote} bravo charlie${quote}`;
+      assert.equal(redact(`${field}${value} keep this\nKeep this line.`), "[redacted] keep this\nKeep this line.");
+    }
+  }
+});
+
+test("redact keeps the line after an empty credential assignment", () => {
+  const text = `${"DB_PASSWORD"}=\nKeep this line.`;
+  assert.equal(redact(text), text);
 });
