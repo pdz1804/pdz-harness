@@ -57,6 +57,7 @@ When the plan is already approved, or the owner said not to wait, do not ask aga
 
 ## 3. Hand out work
 
+- Follow the [status cadence](#5-loop-and-when-to-stop).
 - At most three workers at once, and only for tasks that share no file. Contracts others depend on go first, alone.
 - Before a worker starts, in `github` mode: `pdz track move <n> in-progress`. In `files` mode nothing is marked: the worker's branch and worktree show it.
 - Each worker gets [the worker brief](assets/worker-brief.md), filled in. Each reviewer gets [the reviewer brief](assets/reviewer-brief.md). A subagent knows nothing you do not write down.
@@ -81,6 +82,10 @@ After a second failure on the same task, stop and report it. The same brief sent
 After each wave of merges in `files` mode, ask pdz-planning for one plan-update pull request that writes every mark. Task pull requests never edit the plan, so they never collide on it. Do not start the release until it is merged.
 
 ## 5. Loop, and when to stop
+
+At the first hand-out, start the host's timer (loop or cron) in the session the owner reads. When cooking or shipping runs on its own, start it when the wait begins. Report every 2 to 5 minutes. Use 5 minutes by default or the owner's choice in that range. Keep the timer id and let the same timer run through each step and wait.
+
+If the host has no timer, say so once and report each time the owner's session regains control. When the work ends or stops on a blocker, remove the timer by id when giving the final report.
 
 Go back to step 1 after each result. Without a `decider` (below), stop and ask the owner when:
 - the plan needs approval, or a change would alter the spec;
@@ -114,6 +119,12 @@ A decider never stands in for the owner before these. List the item under "waits
 The report ends with what was decided and where it is logged, not with a question.
 
 ## Report
+
+Keep the status check read-only. Report from live git, pull request, issue and CI state alone. Keep edits, merges and messages outside the check.
+
+When something changes, give one small table showing what merged, what is in review, what has not started, the release, and any blockers or red CI. If nothing changed, give one line.
+
+For the final report, use this table.
 
 | Task | Issue (`github` mode) | Pull request | State | Note |
 |---|---|---|---|---|

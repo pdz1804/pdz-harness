@@ -102,6 +102,7 @@ Done when the pull request exists and carries a verdict for its head commit.
 
 ### 8. Checks and reviewers
 
+- While waiting for CI or a review, follow pdz-leading's status cadence in the owner's session.
 - Wait with `pdz merge-gate --pr <n> --wait 30`. It reads every job, every log, every thread and every review. Read its reasons; do not judge from a green tick.
 - If the repo's config has `reviewBot: true`, comment the trigger from `~/.pdz/settings.json` (`reviewBot.trigger`) on the pull request.
 - Ask once for each new head commit, and push nothing while the bot works: a new request or a new commit in the middle of its run can make it stop without answering.
