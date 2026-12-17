@@ -181,3 +181,8 @@ test("every test file clears git's hook variables before anything else", () => {
     assert.equal(first, 'import "./git-env.mjs";', `${name} must start with import "./git-env.mjs";`);
   }
 });
+
+test("private-check does not take a decorator in a diff for an email address", () => {
+  for (const line of ["+" + "@pytest.mark.skip", "-" + "@app.route.get", "." + "@foo.bar"]) assert.deepEqual(scanText(line), [], line);
+  assert.equal(scanText(`+.x@${"corp"}.io`).length, 1);
+});

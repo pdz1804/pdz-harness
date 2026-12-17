@@ -782,3 +782,25 @@ test("lint lets a marked REST route through, and still refuses a real home folde
   ];
   for (const h of homes) assert.equal(lintBody(id, `${h} pdz-mine-ok`).some((x) => /home folder/.test(x)), true, h);
 });
+
+test("redact drops the value when the variable name itself was removed", () => {
+  assert.equal(redact(`${"BLUEBIRD"}=hunter2`, ["bluebird"]).includes("hunter2"), false);
+  assert.equal(redact(`${"BLUEBIRD"} = "correct hunter2"`, ["bluebird"]).includes("hunter2"), false);
+  const long = `${"SERVICE_V2_".repeat(3)}KEY`;
+  assert.equal(redact(`${long}=hunter2`).includes("hunter2"), false);
+});
+
+test("redact leaves no tail of a value that was only partly removed", () => {
+  const pw = "password";
+  const values = [
+    "10.0.0.1,hunter2",
+    "10.0.0.1'hunter2",
+    `${"aB3dE5gH".repeat(5)}!Zq9hunter2`,
+    '"10.0.0.1 hunter2"',
+    "'[redacted] hunter2'",
+    "[redacted]!hunter2",
+  ];
+  for (const v of values) assert.equal(/hunter2/.test(redact(`${pw}: ${v}`)), false, v);
+  assert.equal(redact(`${"DB_PASSWORD"}="10.0.0.1 hunter2"`).includes("hunter2"), false);
+  for (const v of ["[redacted]", '"[redacted]"', "[redacted],", "[redacted]."]) assert.equal(redact(`${pw}: ${v}`), `${pw}: ${v}`, v);
+});
