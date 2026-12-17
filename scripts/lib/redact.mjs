@@ -8,26 +8,43 @@ export const HOME_PATHS = [
   /(?<![\w.~:-])\\{1,2}Users\\{1,2}[^\\/"'`<>\r\n]+(?:[\\/][^\s"'`<>]*)?/i,
 ];
 
-// A web route such as GET /users/42 reads like a home folder. Only a lowercase root followed by a number or a
-// placeholder counts, so an owner who marks the line cannot let a real folder through with it.
-const REST_ROUTE = /(?<![\w.~:-])\/users\/(?![^\s"'`]*\.\.)(?:\d+|:[A-Za-z_]\w*|\{\w+\})(?=$|[\/\s?#),.;:"'`])/g;
+// A web route such as GET /users/42 reads like a home folder. Only one written after an HTTP verb, with a lowercase root
+// followed by a number or a placeholder, counts, so an owner who marks the line cannot let a real folder through with it.
+const REST_ROUTE = /(?<=\b(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)[ \t]{1,8}["'`]?)\/users\/(?![^\s"'`]*\.\.)(?:\d+|:[A-Za-z_]\w*|\{\w+\})(?=$|[\/\s?#),.;:"'`])/g;
 export const dropRoutes = (line) => line.replace(REST_ROUTE, "<route>");
 
+// A variable or a reference into code names a secret without holding it, but only when it is the whole value.
+const WHOLE = "(?=[.,;:!?)\\]}|\"'`]*(?:\\s|$))";
+const VARIABLE = "\\$(?:[A-Za-z_]\\w*|\\{\\{[^}\\r\\n]{0,256}\\}\\}|\\{[\\w.:-]{0,256}\\}|\\([^)\\r\\n]{0,256}\\))";
+const REFERENCE =
+  "(?:process\\.env|import\\.meta\\.env|os\\.environ|os\\.getenv|env|config|cfg|settings|secrets|options|opts|self|this|ctx|vars)" +
+  "(?:\\.[A-Za-z_]\\w*|\\[\\s*[\"']?\\w+[\"']?\\s*\\]|\\(\\s*[\"']?\\w+[\"']?\\s*\\))+";
 // Words that follow a keyword in prose, type declarations and settings, and placeholders, are not values.
-const NOT_A_VALUE = [
-  "(?![\"']?(?:[<{\\[]|\\$[{(]|\\$[A-Z_]+\\b|\\*{3}))",
-  "(?!(?:the|an?|your|see|ask)\\s)",
-  "(?!(?:string|number|boolean|true|false|null|none|undefined|inherit|required|optional|redacted)(?![^\\s,;|)\\]}]))",
-].join("");
+const notAValue = (bracket) =>
+  [
+    `(?![\"']?(?:[<{]|${bracket}|\\*{3}))`,
+    `(?![\"'\`]?(?:${VARIABLE}|${REFERENCE})${WHOLE})`,
+    "(?!(?:the|an?|your|see|ask)\\s)",
+    "(?!(?:string|number|boolean|true|false|null|none|undefined|inherit|required|optional|redacted)(?![^\\s,;|)\\]}]))",
+  ].join("");
 const KEYWORD =
   "(?<![A-Za-z0-9_-])[A-Za-z0-9_-]*(?:password|passwd|passphrase|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key)[\"'*`]*[ \\t]*:(?!:)=?[* \\t]*";
-const WORD = "[^\\s\"'*=][^\\s\"']*";
+const FIRST = "[^\\s\"'*=]";
+const REST = "[^\\s\"']";
 const QUOTED = `"[^"\\r\\n]+"|'[^'\\r\\n]+'`;
-const keywordShape = (value) => new RegExp(`${KEYWORD}${NOT_A_VALUE}(?:${QUOTED}|${value})`, "i");
-// Lint blocks a draft with no way to mark it through, so a plain word followed by more words reads as a sentence there.
-// Redaction takes any word, since dropping one too many from a transcript costs nothing.
-const KEYWORD_CREDENTIAL = keywordShape(`(?=[^\\s"']*[0-9@#$%^&+=_~|\\\\/])${WORD}|${WORD}(?=[ \\t]*(?:$|\\||(?<=[,;.!?)}\\]])))`);
-const KEYWORD_ANY = keywordShape(WORD);
+const keywordShape = (bracket, value) => new RegExp(`${KEYWORD}${notAValue(bracket)}(?:${QUOTED}|${value})`, "i");
+// Lint blocks a draft with no way to mark it through, so there a plain word counts only when nothing follows it; anything
+// more reads as a sentence. Lint only tests, so each length is capped, or a long run of keywords is scanned once per keyword.
+const KEYWORD_CREDENTIAL = keywordShape(
+  "\\[",
+  [
+    `(?=${REST}{0,256}[0-9@#$%^&+=_~|\\\\/])${FIRST}${REST}{0,256}`,
+    `${FIRST}${REST}{0,256}(?=[ \\t]*(?:$|\\|))`,
+    `${FIRST}${REST}{256}`,
+  ].join("|"),
+);
+// Redaction takes any word, since dropping one too many from a transcript costs nothing. It spares only its own mark.
+const KEYWORD_ANY = keywordShape("\\[redacted\\]", `${FIRST}${REST}*`);
 const ASSIGNMENT = /\b[A-Za-z0-9_]*(?:API_?KEY|TOKEN|SECRET|PASSWORD|PASSWD|PWD)\s*=\s*\S+/i;
 
 // Credential shapes with few false positives, so lint can refuse them outright.
@@ -38,7 +55,8 @@ export const CREDENTIAL_SHAPES = [
   ["secret assignment", ASSIGNMENT],
   ["keyword credential", KEYWORD_CREDENTIAL],
   ["private key", /-----(?:BEGIN|END) [A-Z ]*PRIVATE KEY-----/],
-  ["URL with a password", /\b[a-z][a-z0-9+.-]*:\/\/[^\s/:@]+:[^\s/@]+@/i],
+  // One scheme character is enough to ask for; matching the whole scheme rescans a long joined word from every hyphen.
+  ["URL with a password", /[a-z0-9+.-]:\/\/[^\s/:@]+:[^\s/@]+@/i],
 ];
 
 // Shapes that private-check does not look for but that session logs are full of.
@@ -49,10 +67,11 @@ const EXTRA = [
   /\bBearer\s+[A-Za-z0-9._~+/=-]{10,}/gi,
   /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*/g,
   /\b(?:\d{1,3}\.){3}\d{1,3}\b/g,
-  /\b[A-Z][A-Z0-9_]{2,}\s*=\s*\S+/g,
-  ...[ASSIGNMENT, KEYWORD_ANY].map((r) => new RegExp(r.source, `${r.flags}g`)),
   /(?<![A-Za-z0-9+/_-])(?=[A-Za-z0-9+/_-]{32,})(?=[A-Za-z0-9+/_-]*\d)(?=[A-Za-z0-9+/_-]*[A-Za-z])[A-Za-z0-9+/_-]{32,}(?![A-Za-z0-9+/_-])/g,
 ];
+
+// These take the word after a keyword. They run after the private words, or half of a two-word name would be left behind.
+const VALUES = [/\b[A-Z][A-Z0-9_]{2,}\s*=\s*\S+/g, ...[ASSIGNMENT, KEYWORD_ANY].map((r) => new RegExp(r.source, `${r.flags}g`))];
 
 // A rule matches only the start of a path or address; the tail goes too, or half of it would stay.
 const TAIL = "[^\\s\"'`<>]*";
@@ -89,7 +108,8 @@ function redactForm(text, words, form) {
 export function redact(text, words = []) {
   const once = redactForm(String(text), words, "NFC");
   // Most text folds to itself, and then a second pass over every rule would only cost time.
-  return once.normalize("NFKC") === once ? once : redactForm(once, words, "NFKC");
+  const read = once.normalize("NFKC") === once ? once : redactForm(once, words, "NFKC");
+  return VALUES.reduce((out, re) => out.replace(re, "[redacted]"), read);
 }
 
 // The fence delimiter is random per run; text that could imitate its start or end is broken up.

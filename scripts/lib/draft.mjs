@@ -81,8 +81,12 @@ function wrappedWords(text, words) {
   for (const form of text.normalize("NFKC") === text.normalize("NFC") ? ["NFC"] : ["NFC", "NFKC"]) {
     const whole = text.split(/\r\n|\r|\n/).map((l) => stripMarkers(l.normalize(form))).join("\n");
     for (const w of words.filter((x) => x?.trim())) {
+      let line = 1;
+      let counted = 0;
       for (const m of whole.matchAll(wordPattern(w.normalize(form), { wrap: true, flags: "giu" }))) {
-        if (m[0].includes("\n")) lines.push(whole.slice(0, m.index).split("\n").length);
+        line += whole.slice(counted, m.index).split("\n").length - 1;
+        counted = m.index;
+        if (/[\n\u2028\u2029]/.test(m[0])) lines.push(line);
       }
     }
   }
