@@ -1,6 +1,6 @@
 import { run } from "./cli.mjs";
 
-// One search per state keeps a busy repo's history from hiding a task; exactly this many rows may be a cut-off list.
+// One search per state covers all task branches; exactly this many rows may be a cut-off list, so task states become unknown.
 export const PR_LIMIT = 100;
 const DERIVED = ["in-progress", "review", "blocked", "needs-detail"];
 
