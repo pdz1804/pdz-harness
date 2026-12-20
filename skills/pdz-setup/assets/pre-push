@@ -18,7 +18,7 @@ changed=$(git diff --name-only --diff-filter=ACMR "$mergebase..HEAD")
 [ -n "$changed" ] || exit 0
 
 # Replace this placeholder with the repo's changed-file test command.
-# Examples: node --test $changed
+# Examples: tests=$(echo "$changed" | grep -E '\.test\.mjs$'); [ -n "$tests" ] || exit 0; node --test $tests
 #           pnpm exec vitest related $changed --run
 #           uv run pytest $changed
 <changed-file test command> $changed
