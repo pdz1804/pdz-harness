@@ -1,6 +1,6 @@
 import { run } from "./cli.mjs";
 
-// One query per task keeps a busy repo's history from hiding it; exactly this many rows may be a cut-off list.
+// One search per state keeps a busy repo's history from hiding a task; exactly this many rows may be a cut-off list.
 export const PR_LIMIT = 100;
 const DERIVED = ["in-progress", "review", "blocked", "needs-detail"];
 
@@ -58,22 +58,35 @@ export function deriveFiles({ tasks, git, gh, since }) {
   }
   const ids = tasks.map((t) => t.id);
   const sinceMs = Date.parse(since ?? "");
-  const pulls = (task, state) => {
-    const rows = gh.json(["pr", "list", "--state", state, "--search", `head:task/${task.id.toLowerCase()}`, "--json", "number,headRefName,baseRefName,mergedAt", "--limit", String(PR_LIMIT)]) ?? [];
-    if (rows.length >= PR_LIMIT) throw new Error(`${rows.length} ${state} pull requests matched, so the list may be cut short`);
-    return rows.filter((p) => branchMatches(p.headRefName, task.id, ids));
+  // One search per state, not one per task: the search API allows only about 30 requests a minute.
+  const sweeps = new Map();
+  const sweep = (state) => {
+    if (!sweeps.has(state)) {
+      try {
+        const rows = gh.json(["pr", "list", "--state", state, "--search", "head:task/", "--json", "number,headRefName,baseRefName,mergedAt", "--limit", String(PR_LIMIT)]) ?? [];
+        if (rows.length >= PR_LIMIT) throw new Error(`${rows.length} ${state} pull requests matched, so the list may be cut short`);
+        sweeps.set(state, { rows });
+      } catch (e) {
+        sweeps.set(state, { why: e.message.split("\n")[0] });
+      }
+    }
+    return sweeps.get(state);
   };
   return tasks.map((task) => {
     const local = git.branches.some((b) => branchMatches(b, task.id, ids)) || git.worktrees.some((w) => w.branch && branchMatches(w.branch, task.id, ids)) ? "in-progress" : "todo";
     const unknown = (why) => ({ id: task.id, state: "unknown", why, local });
     if (!base) return unknown(baseWhy);
     try {
-      const toBase = pulls(task, "merged").filter((p) => p.baseRefName === base);
+      const mergedSweep = sweep("merged");
+      if (mergedSweep.why) throw new Error(mergedSweep.why);
+      const toBase = mergedSweep.rows.filter((p) => branchMatches(p.headRefName, task.id, ids) && p.baseRefName === base);
       if (toBase.length && !Number.isFinite(sinceMs)) throw new Error("when the plan entered git is not known, so an older merge cannot be told from this release's");
       if (toBase.some((p) => !Number.isFinite(Date.parse(p.mergedAt ?? "")))) throw new Error("a merged pull request has no merge time");
       const merged = toBase.find((p) => Date.parse(p.mergedAt) >= sinceMs);
       if (merged) return { id: task.id, state: "done", pr: merged.number, local };
-      const open = pulls(task, "open")[0];
+      const openSweep = sweep("open");
+      if (openSweep.why) throw new Error(openSweep.why);
+      const open = openSweep.rows.find((p) => branchMatches(p.headRefName, task.id, ids));
       if (open) return { id: task.id, state: "review", pr: open.number, local };
     } catch (e) {
       return unknown(e.message.split("\n")[0]);

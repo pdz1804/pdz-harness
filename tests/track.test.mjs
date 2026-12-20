@@ -410,8 +410,18 @@ test("a closed pull request that was not merged is never asked for, so it is not
   const gh = filesGh();
   derived({ gh });
   assert.ok(gh.calls.every((c) => !c.includes("--state closed") && !c.includes("--state all")));
-  assert.ok(gh.calls.some((c) => c.includes("--state merged") && c.includes("--search head:task/t1 ") && c.includes("--json number,headRefName,baseRefName,mergedAt --limit 100")));
+  assert.ok(gh.calls.some((c) => c.includes("--state merged") && c.includes("--search head:task/ ") && c.includes("--json number,headRefName,baseRefName,mergedAt --limit 100")));
   assert.ok(gh.calls.some((c) => c.includes("--state open")));
+});
+
+test("many tasks cost at most one search per state, not one per task", () => {
+  const tasks = Array.from({ length: 50 }, (_, i) => ({ id: `T${i + 1}` }));
+  const gh = filesGh({ merged: [pr(1, "task/t1-a")], open: [pr(2, "task/t2-b")] });
+  const rows = deriveFiles({ tasks, git: nothing, gh, since: SINCE });
+  const searches = gh.calls.filter((c) => c.startsWith("pr list") && c.includes("--search"));
+  assert.equal(searches.length, 2);
+  assert.ok(searches.every((c) => c.includes("--search head:task/ ")));
+  assert.deepEqual([rows[0].state, rows[1].state, rows[2].state], ["done", "review", "todo"]);
 });
 
 test("a merge into any base but the default branch is not done", () => {
