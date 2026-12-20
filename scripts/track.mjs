@@ -215,14 +215,19 @@ export function sync({ gh, planText, planPath, words = [], labels = readLabels()
 
 const dependsOn = (issue) => [...(/\*\*Depends on:\*\*(.*)/.exec(issue.body ?? "")?.[1] ?? "").matchAll(/#(\d+)/g)].map((m) => Number(m[1]));
 
+// A closing reference can point at another repository's issue with the same number, and only a branch of this repository counts.
+const refRepo = (r) => (r.repository ? `${r.repository.owner.login}/${r.repository.name}`.toLowerCase() : null);
+const closesHere = (p, number, slug) => p.isCrossRepository === false &&
+  (p.closingIssuesReferences ?? []).some((r) => r.number === number && (refRepo(r) === null || refRepo(r) === slug?.toLowerCase()));
+
 // One state per issue, worked out from GitHub facts alone, so any agent on any computer reads the same thing.
-export function derive(issues, prs) {
+export function derive(issues, prs, slug) {
   const byNumber = new Map(issues.map((i) => [i.number, i]));
   return issues
     .filter((i) => MARKER.exec(i.body ?? "")?.[2] !== "release")
     .map((i) => {
       const labels = names(i);
-      const pr = prs.find((p) => (p.closingIssuesReferences ?? []).some((r) => r.number === i.number));
+      const pr = prs.find((p) => closesHere(p, i.number, slug));
       const waits = dependsOn(i).filter((n) => byNumber.get(n)?.state !== "CLOSED");
       let state = "ready";
       if (i.state === "CLOSED") state = "done";
@@ -236,10 +241,10 @@ export function derive(issues, prs) {
     .sort((a, b) => a.number - b.number);
 }
 
-const openPrs = (gh) => gh.json(["pr", "list", "--state", "open", "--limit", "200", "--json", "number,closingIssuesReferences"]) ?? [];
+const openPrs = (gh) => gh.json(["pr", "list", "--state", "open", "--limit", "200", "--json", "number,isCrossRepository,closingIssuesReferences"]) ?? [];
 
 export function status({ gh, release }) {
-  const rows = derive(listIssues(gh, release), openPrs(gh));
+  const rows = derive(listIssues(gh, release), openPrs(gh), slugOf(gh));
   const ready = rows.filter((r) => r.state === "ready").map((r) => r.number);
   const lines = rows.map((r) => `#${r.number}  ${r.state.padEnd(12)} ${r.title}${r.pr ? `  (pull request #${r.pr})` : ""}${r.waits.length && r.state === "blocked" ? `  waits for ${r.waits.map((n) => `#${n}`).join(", ")}` : ""}`);
   return { status: "ok", title: `${rows.filter((r) => r.state === "done").length} of ${rows.length} done; ready now: ${ready.map((n) => `#${n}`).join(", ") || "none"}`, lines, tasks: rows, ready };
@@ -435,8 +440,7 @@ function openPrsFor(gh, slug) {
   return found.map((p) => {
     const refs = p.closingIssuesReferences ?? [];
     if (refs.length >= NESTED_LIMIT) throw new Error(`pull request #${p.number} closes ${NESTED_LIMIT} or more issues: the list is incomplete, so nothing was written`);
-    // A pull request can also close an issue of another repository that happens to have the same number.
-    const here = refs.filter((r) => !r.repository || `${r.repository.owner.login}/${r.repository.name}`.toLowerCase() === slug.toLowerCase());
+    const here = refs.filter((r) => refRepo(r) === null || refRepo(r) === slug.toLowerCase());
     return { number: p.number, sha: p.headRefOid, isCrossRepository: p.isCrossRepository, author: p.author?.login, closing: here.map((r) => r.number) };
   });
 }

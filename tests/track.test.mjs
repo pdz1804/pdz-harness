@@ -140,8 +140,29 @@ test("state comes from GitHub facts alone", () => {
     task(6, label("status:in-progress")),
     task(7, { body: marker("v1.2.0", "release") }),
   ];
-  const rows = derive(issues, [{ number: 50, closingIssuesReferences: [{ number: 6 }] }]);
+  const rows = derive(issues, [{ number: 50, isCrossRepository: false, closingIssuesReferences: [{ number: 6, repository: { name: "r", owner: { login: "o" } } }] }], "o/r");
   assert.deepEqual(rows.map((r) => [r.number, r.state]), [[1, "done"], [2, "ready"], [3, "blocked"], [4, "in-progress"], [5, "human"], [6, "review"]]);
+});
+
+test("status marks an issue in review only from this repository's pull request and closing reference", () => {
+  const here = { name: "r", owner: { login: "o" } };
+  const rows = derive(
+    [task(6), task(7), task(8)],
+    [
+      { number: 50, isCrossRepository: false, closingIssuesReferences: [{ number: 6, repository: { name: "other", owner: { login: "made" } } }] },
+      { number: 51, isCrossRepository: true, closingIssuesReferences: [{ number: 7, repository: here }] },
+      { number: 52, closingIssuesReferences: [{ number: 7, repository: here }] },
+      { number: 53, isCrossRepository: false, closingIssuesReferences: [{ number: 8, repository: { name: "R", owner: { login: "O" } } }] },
+    ],
+    "o/r",
+  );
+  assert.deepEqual(rows.map((r) => [r.number, r.state, r.pr]), [[6, "ready", undefined], [7, "ready", undefined], [8, "review", 53]]);
+  const gh = fake({ issues: [task(6), task(7)], prs: [
+    { number: 50, isCrossRepository: false, closingIssuesReferences: [{ number: 6, repository: { name: "other", owner: { login: "other" } } }] },
+    { number: 51, isCrossRepository: false, closingIssuesReferences: [{ number: 7, repository: here }] },
+  ] });
+  const shown = status({ gh, release: "v1.2.0" }).tasks;
+  assert.deepEqual(shown.map((r) => [r.number, r.state, r.pr]), [[6, "ready", undefined], [7, "review", 51]]);
 });
 
 test("move refuses a taken, waiting, closed or person-only task", () => {
