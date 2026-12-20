@@ -4,9 +4,23 @@ import { fileURLToPath } from "node:url";
 
 export const EXIT = { OK: 0, BLOCKED: 1, UNFINISHED: 2, USAGE: 64 };
 
+const DEFAULT_TIMEOUT_MS = 120_000;
+const duration = (ms) => (ms >= 1000 ? `${Math.round(ms / 1000)} s` : `${ms} ms`);
+
+export class CommandTimeoutError extends Error {
+  constructor(cmd, args, timeout) {
+    super(`${cmd} ${args.join(" ")} did not return within ${duration(timeout)}`);
+    this.name = "CommandTimeoutError";
+  }
+}
+
 export function run(cmd, args, opts = {}) {
-  const r = spawnSync(cmd, args, { encoding: "utf8", maxBuffer: 256 << 20, shell: false, ...opts });
-  if (r.error) throw r.error;
+  const { timeout = DEFAULT_TIMEOUT_MS, ...rest } = opts;
+  const r = spawnSync(cmd, args, { encoding: "utf8", maxBuffer: 256 << 20, shell: false, timeout, ...rest });
+  if (r.error) {
+    if (r.error.code === "ETIMEDOUT") throw new CommandTimeoutError(cmd, args, timeout);
+    throw r.error;
+  }
   return { code: r.status ?? 1, out: r.stdout ?? "", err: r.stderr ?? "" };
 }
 
@@ -20,6 +34,7 @@ export function must(cmd, args, opts = {}) {
 export function makeGh(runner = run) {
   const call = (args) => {
     const r = runner("gh", args);
+    if (r.error) throw r.error;
     if (r.code !== 0) throw new Error(`gh ${args.join(" ")} failed: ${(r.err || r.out).trim()}`);
     return r.out;
   };
