@@ -22,8 +22,10 @@ export function resolveRepo(gh, repo) {
 }
 
 function pages(gh, path) {
+  const parsed = parseJsonStream(gh.text(["api", "--paginate", path]));
+  if (!parsed.length) throw new Error(`gh api ${path} returned no JSON, nothing was checked`);
   const items = [];
-  for (const page of parseJsonStream(gh.text(["api", "--paginate", path]))) {
+  for (const page of parsed) {
     if (!Array.isArray(page)) throw new Error(`gh api ${path} returned a page that is not a list, nothing was checked`);
     items.push(...page);
   }
@@ -85,7 +87,7 @@ export function readPublished({ gh, slug, words, scan }) {
     for (const r of pages(gh, `${api}/pulls/${n}/reviews?per_page=100`)) add(`pull request #${n} review ${r.id}`, r.body);
   }
   for (const c of pages(gh, `${api}/pulls/comments?per_page=100`)) add(`review comment ${c.id}`, c.body);
-  for (const rel of pages(gh, `${api}/releases?per_page=100`)) add(`release ${rel.tag_name ?? rel.id}`, rel.name, rel.body);
+  for (const rel of pages(gh, `${api}/releases?per_page=100`)) add(`release ${rel.id}`, rel.tag_name, rel.name, rel.body);
 
   found.push(...scanHistory({ slug, words, scan }));
   return found;

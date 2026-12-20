@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
-import { delimiter, join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 import { after, test } from "node:test";
 
 const WORD = ["blue", "bird"].join("");
@@ -166,6 +166,15 @@ const blockedIn = (r, file) => {
   assert.equal(r.out.includes(WORD), false);
 };
 
+test("private-check --published blocks a private word in a repository description", async () => {
+  const r = await runPublished({
+    endpoints: endpoints({
+      [API]: { description: `a repository about ${WORD}` },
+    }),
+  });
+  blockedIn(r, "repository description");
+});
+
 test("private-check --published blocks a private word in an issue across pages", async () => {
   const r = await runPublished({
     endpoints: endpoints({
@@ -178,6 +187,21 @@ test("private-check --published blocks a private word in an issue across pages",
     }),
   });
   blockedIn(r, "issue #2");
+});
+
+test("private-check --published blocks a private word in a pull request title or body", async () => {
+  const inTitle = await runPublished({
+    endpoints: endpoints({
+      [`${API}/issues?state=all&per_page=100`]: [{ number: 4, title: `a pull request about ${WORD}`, body: "clean", pull_request: {} }],
+    }),
+  });
+  blockedIn(inTitle, "pull request #4");
+  const inBody = await runPublished({
+    endpoints: endpoints({
+      [`${API}/issues?state=all&per_page=100`]: [{ number: 5, title: "A pull request", body: `the body mentions ${WORD}`, pull_request: {} }],
+    }),
+  });
+  blockedIn(inBody, "pull request #5");
 });
 
 test("private-check --published blocks a private word in an issue comment", async () => {
@@ -214,7 +238,18 @@ test("private-check --published blocks a private word in a release body", async 
       [`${API}/releases?per_page=100`]: [{ id: 5, tag_name: "v1.0.0", name: "Release", body: `notes mention ${WORD}` }],
     }),
   });
-  blockedIn(r, "release v1.0.0");
+  blockedIn(r, "release 5");
+});
+
+test("private-check --published blocks a private word in a release tag and labels it by id", async () => {
+  const tag = `v1-${WORD}`;
+  const r = await runPublished({
+    endpoints: endpoints({
+      [`${API}/releases?per_page=100`]: [{ id: 6, tag_name: tag, name: "Release", body: "clean notes" }],
+    }),
+  });
+  blockedIn(r, "release 6");
+  assert.equal(r.result.lines.some((line) => line.includes(tag)), false, JSON.stringify(r.result.lines));
 });
 
 test("private-check --published blocks a private word in an old commit", async () => {
@@ -248,6 +283,16 @@ test("private-check --published passes clean published data and reads every page
   const apiCalls = r.calls.filter((args) => args[0] === "api");
   assert.ok(apiCalls.length > 0);
   for (const args of apiCalls) assert.equal(args.includes("--paginate"), true, JSON.stringify(args));
+  const clone = r.calls.find((args) => args[0] === "repo" && args[1] === "clone");
+  assert.ok(clone, JSON.stringify(r.calls));
+  assert.equal(existsSync(dirname(clone[3])), false, "the temporary mirror directory must be removed");
+});
+
+test("private-check --published rejects a failed clone", async () => {
+  await assert.rejects(
+    () => runPublished({ bare: join(ROOT, "missing-repo.git"), endpoints: endpoints() }),
+    /gh repo clone .* failed/i,
+  );
 });
 
 test("private-check --published treats a failed or partial page as an error, never clean", async () => {
@@ -277,6 +322,24 @@ test("private-check --published treats a failed or partial page as an error, nev
         }),
       }),
     /not a list/i,
+  );
+  await assert.rejects(
+    () =>
+      runPublished({
+        endpoints: endpoints({
+          [`${API}/issues?state=all&per_page=100`]: { raw: "" },
+        }),
+      }),
+    /no JSON/i,
+  );
+  await assert.rejects(
+    () =>
+      runPublished({
+        endpoints: endpoints({
+          [`${API}/issues?state=all&per_page=100`]: { raw: "not json at all\n" },
+        }),
+      }),
+    /no JSON/i,
   );
 });
 
