@@ -286,3 +286,99 @@ test("private-check does not take a decorator in a diff for an email address", (
   for (const line of ["+" + "@pytest.mark.skip", "-" + "@app.route.get", "." + "@foo.bar"]) assert.deepEqual(scanText(line), [], line);
   assert.equal(scanText(`+.x@${"corp"}.io`).length, 1);
 });
+
+test("private-check exempts only GitHub bot trailers, before masking", () => {
+  const support = `support@${"github"}.com`;
+  for (const line of [
+    `Signed-off-by: dependabot[bot] <${support}>`,
+    `Co-authored-by: dependabot[bot] <${support}>`,
+    "Co-authored-by: dependabot[bot] <49699333+dependabot[bot]@users.noreply.github.com>",
+  ]) assert.deepEqual(scanText(line), [], line);
+  for (const line of [
+    `Signed-off-by: dependabot <${support}>`,
+    `Co-authored-by: dependabot[bot] <person@${"corp"}.io>`,
+    `Signed-off-by: dependabot[bot] <${"bot"}@${"github"}.com>`,
+    `author: dependabot[bot] <${support}>`,
+    `pull request by dependabot[bot] <${support}>`,
+  ]) assert.equal(scanText(line).length > 0, true, line);
+  assert.equal(scanText(`Signed-off-by: bluebird[bot] <${support}>`, { words: ["bluebird"] }).length, 1);
+});
+
+function gitIn(cwd, args) {
+  const r = spawnSync("git", args, { cwd, encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+  return r.stdout.trim();
+}
+
+function historyWithTrailer(trailer) {
+  const dir = mkdtempSync(join(tmpdir(), "pdz-history-"));
+  gitIn(dir, ["init", "-q"]);
+  gitIn(dir, ["config", "user.name", "Dev"]);
+  gitIn(dir, ["config", "user.email", "dev@example.com"]);
+  gitIn(dir, ["config", "commit.gpgsign", "false"]);
+  writeFileSync(join(dir, "file.txt"), "clean\n");
+  gitIn(dir, ["add", "file.txt"]);
+  gitIn(dir, ["commit", "-q", "-m", "base"]);
+  writeFileSync(join(dir, "file.txt"), "changed\n");
+  gitIn(dir, ["add", "file.txt"]);
+  gitIn(dir, ["commit", "-q", "-m", `chore: bot trailer\n\n${trailer}`]);
+  const sha = gitIn(dir, ["rev-parse", "HEAD"]);
+  gitIn(dir, ["update-ref", "refs/remotes/origin/dependabot/y", sha]);
+  gitIn(dir, ["reset", "-q", "--hard", "HEAD~1"]);
+  return { dir, sha };
+}
+
+async function historyCheck(trailer) {
+  const { dir, sha } = historyWithTrailer(trailer);
+  const home = mkdtempSync(join(tmpdir(), "pdz-home-"));
+  const cwd = process.cwd();
+  const prevHome = process.env.PDZ_HOME;
+  process.env.PDZ_HOME = home;
+  process.chdir(dir);
+  const write = process.stdout.write.bind(process.stdout);
+  let out = "";
+  process.stdout.write = (s) => ((out += s), true);
+  try {
+    const { main } = await import("../scripts/private-check.mjs");
+    const code = await main(["--history", "--json"]);
+    return { code, result: JSON.parse(out), sha };
+  } finally {
+    process.stdout.write = write;
+    process.chdir(cwd);
+    if (prevHome === undefined) delete process.env.PDZ_HOME;
+    else process.env.PDZ_HOME = prevHome;
+  }
+}
+
+test("private-check passes a bot trailer on a remote-tracking ref", async () => {
+  const support = `support@${"github"}.com`;
+  for (const trailer of [
+    `Signed-off-by: dependabot[bot] <${support}>`,
+    `Co-authored-by: dependabot[bot] <${support}>`,
+  ]) {
+    const r = await historyCheck(trailer);
+    assert.equal(r.code, 0, JSON.stringify(r.result));
+    assert.deepEqual(r.result.found, []);
+  }
+});
+
+test("private-check blocks a support trailer without a bot name and a bot with another address", async () => {
+  const support = `support@${"github"}.com`;
+  for (const trailer of [
+    `Signed-off-by: dependabot <${support}>`,
+    `Co-authored-by: dependabot[bot] <person@${"corp"}.io>`,
+    `Signed-off-by: dependabot[bot] <${"bot"}@${"github"}.com>`,
+  ]) {
+    const r = await historyCheck(trailer);
+    assert.equal(r.code, 1, trailer);
+    assert.equal(r.result.found.some((f) => f.rule === "email address"), true, trailer);
+  }
+});
+
+test("private-check names the commit for a history finding", async () => {
+  const support = `support@${"github"}.com`;
+  const r = await historyCheck(`Signed-off-by: dependabot <${support}>`);
+  assert.equal(r.code, 1);
+  assert.equal(r.result.found.some((f) => f.file === `git history ${r.sha}`), true, JSON.stringify(r.result));
+  assert.equal(r.result.lines.some((line) => line.includes(r.sha)), true, JSON.stringify(r.result.lines));
+});

@@ -22,6 +22,16 @@ const INVISIBLE = "\\p{Default_Ignorable_Code_Point}";
 // A wrapped line may hyphenate a word, and a quote or a code comment repeats its mark on the next line.
 const WRAP = "(?:-?[ \\t]*(?:\\r\\n|[\\r\\n\\u2028\\u2029])[ \\t]*(?:(?:>|//|#|\\*)[ \\t]*)*)";
 
+// GitHub signs its own bot commits with a trailer that names its public support or noreply address.
+const BOT_TRAILER = /^(?:Signed-off-by|Co-authored-by):\s*(.*?)\s*<([^<>\s]+)>\s*$/i;
+const GITHUB_BOT_ADDRESS = /^(?:support@github\.com|[^\s@]+@(?:users\.)?noreply\.github\.com)$/i;
+
+function botTrailerAddress(line) {
+  const m = line.match(BOT_TRAILER);
+  if (!m || !/\[bot\]$/.test(m[1].trim()) || !GITHUB_BOT_ADDRESS.test(m[2])) return null;
+  return m[2];
+}
+
 // A private word as a pattern that still matches with invisible characters inside it and, when asked, across line breaks.
 // The characters are skipped rather than deleted from the text, since deleting one can glue a word to its neighbour.
 export function wordPattern(word, { wrap = false, flags = "iu" } = {}) {
@@ -46,8 +56,13 @@ export function scanText(text, { words = [], file = "" } = {}) {
     if (line.includes(ALLOW)) return;
     const add = (name, m) => m && found.push({ file, line: i + 1, rule: name, match: mask(m[0]) });
     const wide = line.normalize("NFKC");
-    for (const rule of RULES) add(rule.name, line.match(rule.re) ?? (wide === line ? null : wide.match(rule.re)));
-    plain.forEach((re, k) => add("private word", line.match(re) ?? (wide === line && wanted[k].normalize("NFKC") === wanted[k] ? null : wide.match(folded[k]))));
+    const exempt = botTrailerAddress(line) ?? botTrailerAddress(wide);
+    // Blank only the exempt address, before masking, so a private word or a second address on the line still blocks.
+    const blank = (s) => (exempt && s.includes(exempt) ? s.replace(exempt, "_".repeat(exempt.length)) : s);
+    const clean = blank(line);
+    const cleanWide = wide === line ? clean : blank(wide);
+    for (const rule of RULES) add(rule.name, clean.match(rule.re) ?? (cleanWide === clean ? null : cleanWide.match(rule.re)));
+    plain.forEach((re, k) => add("private word", clean.match(re) ?? (cleanWide === clean && wanted[k].normalize("NFKC") === wanted[k] ? null : cleanWide.match(folded[k]))));
   });
   return found;
 }
@@ -94,8 +109,13 @@ export async function main(argv) {
   } else {
     const root = repoRoot();
     if (values.history) {
-      const log = git(root, ["log", "--all", "-p", "--no-color", "--format=commit %H%n%an <%ae>%n%B"]);
-      found = scanText(log, { words, file: "git history" }).filter((f) => !/noreply\.github\.com/.test(f.match));
+      const log = git(root, ["log", "--all", "-p", "--no-color", "--format=%x1e%H%n%an <%ae>%n%B"]);
+      for (const chunk of log.split("\x1e").filter(Boolean)) {
+        const nl = chunk.indexOf("\n");
+        const sha = nl < 0 ? "" : chunk.slice(0, nl).trim();
+        if (!/^[0-9a-f]{40}$/.test(sha)) throw new Error("git history did not return a commit marker, nothing was checked");
+        found.push(...scanText(chunk.slice(nl + 1), { words, file: `git history ${sha}` }));
+      }
     }
     for (const f of filesToScan(root, values.staged ? "staged" : "all")) {
       if (f.gone?.()) continue; // deleted in the work tree but still in the index: nothing on disk to leak
