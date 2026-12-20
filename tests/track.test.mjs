@@ -165,6 +165,25 @@ test("status marks an issue in review only from this repository's pull request a
   assert.deepEqual(shown.map((r) => [r.number, r.state, r.pr]), [[6, "ready", undefined], [7, "review", 51]]);
 });
 
+test("status follows GH_REPO for review state instead of the checkout's repository", async () => {
+  const calls = [];
+  const here = { name: "r", owner: { login: "o" } };
+  const gh = {
+    text: () => "made/up\n",
+    json: (args) => {
+      calls.push(args);
+      const line = args.join(" ");
+      if (line.startsWith("issue list")) return [task(7)];
+      if (line.startsWith("pr list")) return [{ number: 51, isCrossRepository: false, closingIssuesReferences: [{ number: 7, repository: here }] }];
+      throw new Error(`unexpected: ${line}`);
+    },
+  };
+  const r = await capture(() => main(["status", "--release", "v1.2.0"], { gh, root: ".", words: [], config: { tracker: "github" }, env: { GH_REPO: "o/r" } }));
+  assert.equal(r.code, 0);
+  assert.match(r.out, /#7\s+review\s+t7\s+\(pull request #51\)/);
+  assert.ok(calls.length === 2 && calls.every((a) => a[a.indexOf("--repo") + 1] === "o/r"), JSON.stringify(calls));
+});
+
 test("move refuses a taken, waiting, closed or person-only task", () => {
   const gh = fake({ issues: [task(1, label("status:in-progress")), task(2, label("human-only")), task(3, { state: "CLOSED" }), task(4, { body: "**Depends on:** #1" }), task(5)] });
   for (const number of [1, 2, 3, 4]) assert.equal(move({ gh, number, to: "in-progress" }).status, "blocked", `#${number}`);

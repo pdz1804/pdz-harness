@@ -241,14 +241,15 @@ export function derive(issues, prs, slug) {
     .sort((a, b) => a.number - b.number);
 }
 
-const openPrs = (gh) => {
-  const found = gh.json(["pr", "list", "--state", "open", "--limit", "200", "--json", "number,isCrossRepository,closingIssuesReferences"]) ?? [];
+const openPrs = (gh, slug) => {
+  const found = gh.json(["pr", "list", "--repo", slug, "--state", "open", "--limit", "200", "--json", "number,isCrossRepository,closingIssuesReferences"]) ?? [];
   if (found.length >= 200) throw new Error("more than 199 open pull requests: the list is incomplete, so nothing was done");
   return found;
 };
 
-export function status({ gh, release }) {
-  const rows = derive(listIssues(gh, release), openPrs(gh), slugOf(gh));
+export function status({ gh, release, slug }) {
+  const repo = slug ?? slugOf(gh);
+  const rows = derive(listIssues(gh, release, undefined, repo), openPrs(gh, repo), repo);
   const ready = rows.filter((r) => r.state === "ready").map((r) => r.number);
   const lines = rows.map((r) => `#${r.number}  ${r.state.padEnd(12)} ${r.title}${r.pr ? `  (pull request #${r.pr})` : ""}${r.waits.length && r.state === "blocked" ? `  waits for ${r.waits.map((n) => `#${n}`).join(", ")}` : ""}`);
   return { status: "ok", title: `${rows.filter((r) => r.state === "done").length} of ${rows.length} done; ready now: ${ready.map((n) => `#${n}`).join(", ") || "none"}`, lines, tasks: rows, ready };
@@ -543,7 +544,7 @@ export function publish({ gh, slug, version, root, config, words = [], dryRun = 
 }
 
 // gh repo view ignores GH_REPO while other gh commands follow it, so the repository is settled once and named on every call.
-function publishSlug(gh, given) {
+function repoSlug(gh, given) {
   const slug = given ? given.replace(/^(https:\/\/)?github\.com\//, "") : slugOf(gh);
   if (!/^[\w.-]+\/[\w.-]+$/.test(slug)) throw new Error(`the repository must be owner/name, not "${given}"`);
   return slug;
@@ -611,10 +612,10 @@ export async function main(argv, deps = {}) {
     delete result.text;
   } else if (cmd === "publish") {
     if (positionals.length > 1) throw new Error("usage: track publish [vX.Y.Z] [--dry-run] [--repo owner/name]");
-    const slug = publishSlug(gh, values.repo ?? (deps.env ?? process.env).GH_REPO);
+    const slug = repoSlug(gh, values.repo ?? (deps.env ?? process.env).GH_REPO);
     const config = deps.config === undefined ? repoConfig(root) : deps.config;
     result = publish({ gh, slug, root, config, words, version: positionals[0] ?? values.release, dryRun: values["dry-run"], now: deps.now });
-  } else if (cmd === "status") result = status({ gh, release: values.release });
+  } else if (cmd === "status") result = status({ gh, release: values.release, slug: repoSlug(gh, (deps.env ?? process.env).GH_REPO) });
   else if (cmd === "move") {
     const [number, to] = positionals;
     if (!/^\d+$/.test(number ?? "")) throw new Error("usage: track move <issue> <in-progress|blocked|needs-detail|ready> [--note <text>]");
