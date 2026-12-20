@@ -405,6 +405,65 @@ test("reviewBot set but no bot in the user settings blocks", () => {
   has(r, "settings name none");
 });
 
+test("botReview off in config removes the bot reason and says so in the output", async () => {
+  const r = evaluate(good({ ...withConfig({ reviewBot: true, botReview: "off" }), settings: {} }));
+  assert.equal(r.status, "ready");
+  assert.ok(!r.reasons.some((x) => x.includes("ask the bot")));
+  assert.ok(r.notes.includes("bot review off by config"));
+
+  await inTempRepo({ ...good().config, reviewBot: true, botReview: "off" }, async () => {
+    const out = await capture(() => main(["--pr", "7"], { gh: fakeGh().gh, now: () => NOW }));
+    assert.equal(out.code, 0, out.out);
+    assert.match(out.out, /bot review off by config/);
+  });
+});
+
+test("botReview off in user settings removes the bot reason", () => {
+  const r = evaluate(good({ ...withConfig({ reviewBot: true }), settings: { botReview: "off" } }));
+  assert.equal(r.status, "ready");
+  assert.ok(r.notes.includes("bot review off by config"));
+});
+
+test("botReview defaults to on and accepts on", () => {
+  has(evaluate(botCase([])), "ask the bot");
+  has(evaluate(botCase([], { reviewBot: BOT, botReview: "on" })), "ask the bot");
+  has(evaluate(good({ ...withConfig({ reviewBot: true, botReview: "on" }), settings: { reviewBot: BOT } })), "ask the bot");
+});
+
+test("a botReview value other than on or off blocks naming the key", () => {
+  for (const bad of ["maybe", true, "", "OFF", 1, null]) {
+    const fromConfig = evaluate(good(withConfig({ botReview: bad })));
+    assert.equal(fromConfig.status, "blocked", String(bad));
+    has(fromConfig, ".pdz/config.json");
+    has(fromConfig, '"botReview"');
+    has(fromConfig, "must be exactly");
+    const fromSettings = evaluate(good({ ...withConfig({}), settings: { botReview: bad } }));
+    assert.equal(fromSettings.status, "blocked", String(bad));
+    has(fromSettings, "settings.json");
+    has(fromSettings, '"botReview"');
+  }
+});
+
+test("other reasons still block when bot review is off", () => {
+  const off = { ...withConfig({ reviewBot: true, botReview: "off" }), settings: {}, comments: [] };
+  const draft = evaluate(good({ ...off, pr: { ...good().pr, isDraft: true } }));
+  assert.equal(draft.status, "blocked");
+  has(draft, "draft");
+  assert.ok(!draft.reasons.some((x) => x.includes("ask the bot")));
+  const noVerdict = evaluate(good(off));
+  assert.equal(noVerdict.status, "blocked");
+  has(noVerdict, "no agent verdict");
+  assert.ok(!noVerdict.reasons.some((x) => x.includes("ask the bot")));
+});
+
+test("main: a bad botReview setting exits 1 naming the key even when everything else is ready", async () => {
+  await inTempRepo({ ...good().config, botReview: "paused" }, async () => {
+    const r = await capture(() => main(["--pr", "7", "--json"], { gh: fakeGh().gh, now: () => NOW }));
+    assert.equal(r.code, 1);
+    assert.match(r.out, /botReview/);
+  });
+});
+
 test("every reason is collected, not just the first", () => {
   const r = evaluate(good({ pr: { ...good().pr, isDraft: true }, compare: { behind_by: 1 }, comments: [], ...withConfig({ requiredChecks: [] }) }));
   assert.equal(r.status, "blocked");
@@ -472,6 +531,48 @@ test("fetch layer: fills every input from gh and the result is ready", () => {
   const r = check({ gh, number: 7, config, settings: {}, now: NOW });
   assert.equal(r.status, "ready");
   assert.ok(calls.some((c) => c.startsWith("api graphql")));
+});
+
+test("progress lines name each step on stderr", async () => {
+  await inTempRepo(good().config, async () => {
+    const r = await capture(() => main(["--pr", "7"], { gh: fakeGh().gh, now: () => NOW }));
+    assert.equal(r.code, 0, r.out);
+    const lines = r.err.split("\n").filter(Boolean);
+    for (const step of ["checks", "CI logs", "threads", "verdicts"]) {
+      assert.ok(lines.some((l) => l.includes(step)), `expected a progress line for ${step}, got: ${JSON.stringify(lines)}`);
+    }
+    assert.ok(!r.out.includes("CI logs"), "progress lines must not go to stdout");
+  });
+});
+
+test("fetch layer: --no-logs makes no log call and a failing check still blocks with logs not read", () => {
+  const checks = [run(1, "test"), run(2, "lint", { conclusion: "failure" })];
+  const key = `api --paginate repos/owner/repo/commits/${SHA}/check-runs?per_page=100`;
+  const { gh, calls } = fakeGh({ [key]: JSON.stringify({ total_count: 2, check_runs: checks }) });
+  const r = check({ gh, number: 7, config: good().config, settings: {}, now: NOW, noLogs: true });
+  assert.equal(r.status, "blocked");
+  assert.ok(!calls.some((c) => c.includes("/logs")), `expected no log calls, got: ${JSON.stringify(calls)}`);
+  has(r, '"lint" failure');
+  has(r, "logs not read");
+});
+
+test("evaluate with noLogs skips log rules while a failing check still blocks with logs not read", () => {
+  assert.equal(evaluate(good({ logs: {}, noLogs: true })).status, "ready");
+  const failed = evaluate(good({ logs: {}, noLogs: true, checks: [run(1, "test"), run(2, "lint", { conclusion: "failure" })] }));
+  assert.equal(failed.status, "blocked");
+  has(failed, "logs not read");
+});
+
+test("main: --no-logs skips log calls and blocks a failed check with logs not read", async () => {
+  await inTempRepo(good().config, async () => {
+    const key = `api --paginate repos/owner/repo/commits/${SHA}/check-runs?per_page=100`;
+    const checks = [run(1, "test"), run(2, "lint", { conclusion: "failure" })];
+    const { gh, calls } = fakeGh({ [key]: JSON.stringify({ total_count: 2, check_runs: checks }) });
+    const r = await capture(() => main(["--pr", "7", "--no-logs"], { gh, now: () => NOW }));
+    assert.equal(r.code, 1);
+    assert.ok(!calls.some((c) => c.includes("/logs")));
+    assert.match(r.out, /logs not read/);
+  });
 });
 
 test("fetch layer: an unreadable log becomes a block with a next step", () => {
@@ -569,12 +670,16 @@ async function inTempFolder(fn) {
 
 async function capture(fn) {
   const write = process.stdout.write.bind(process.stdout);
+  const writeErr = process.stderr.write.bind(process.stderr);
   let out = "";
+  let err = "";
   process.stdout.write = (s) => ((out += s), true);
+  process.stderr.write = (s) => ((err += s), true);
   try {
-    return { code: await fn(), out };
+    return { code: await fn(), out, err };
   } finally {
     process.stdout.write = write;
+    process.stderr.write = writeErr;
   }
 }
 
