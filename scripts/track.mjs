@@ -241,7 +241,11 @@ export function derive(issues, prs, slug) {
     .sort((a, b) => a.number - b.number);
 }
 
-const openPrs = (gh) => gh.json(["pr", "list", "--state", "open", "--limit", "200", "--json", "number,isCrossRepository,closingIssuesReferences"]) ?? [];
+const openPrs = (gh) => {
+  const found = gh.json(["pr", "list", "--state", "open", "--limit", "200", "--json", "number,isCrossRepository,closingIssuesReferences"]) ?? [];
+  if (found.length >= 200) throw new Error("more than 199 open pull requests: the list is incomplete, so nothing was done");
+  return found;
+};
 
 export function status({ gh, release }) {
   const rows = derive(listIssues(gh, release), openPrs(gh), slugOf(gh));
@@ -311,6 +315,7 @@ export function check({ gh, now = Date.now() }) {
   // Work merged before the first tracked issue is history, not drift.
   const first = issues.filter(trackedMarker).map((i) => i.createdAt).sort();
   const merged = first.length ? (gh.json(["pr", "list", "--state", "merged", "--limit", "100", "--json", "number,mergedAt,labels,closingIssuesReferences"]) ?? []) : [];
+  if (merged.length >= 100) throw new Error("more than 99 merged pull requests: the list is incomplete, so nothing was done");
   const reasons = findDrift({ issues, milestones, merged, since: first[0], now });
   return { status: reasons.length ? "blocked" : "ok", title: reasons.length ? `${reasons.length} record(s) out of date` : "records agree", reasons };
 }

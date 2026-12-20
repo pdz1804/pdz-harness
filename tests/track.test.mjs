@@ -270,6 +270,17 @@ test("a cut-off issue list stops the sync, and odd task numbers are refused", ()
   assert.throws(() => parsePlan(PLAN.replace("| 1 | second", "| 1.1 | second")), /may hold only/);
 });
 
+test("a cut-off merged list stops check and a cut-off open list stops status", () => {
+  const many = (n, make) => Array.from({ length: n }, (_, i) => make(i + 1));
+  const tracked = task(1, { createdAt: "2026-01-01T00:00:00Z" });
+  const merged = many(100, (n) => ({ number: n, mergedAt: "2026-02-01T00:00:00Z", labels: [], closingIssuesReferences: [{ number: 1 }] }));
+  assert.throws(() => check({ gh: fake({ issues: [tracked], prs: merged }) }), /incomplete/);
+  assert.equal(check({ gh: fake({ issues: [tracked], prs: merged.slice(1) }) }).status, "ok");
+  const open = many(200, (n) => ({ number: n, isCrossRepository: false, closingIssuesReferences: [] }));
+  assert.throws(() => status({ gh: fake({ issues: [tracked], prs: open }), release: "v1.2.0" }), /incomplete/);
+  assert.equal(status({ gh: fake({ issues: [tracked], prs: open.slice(1) }), release: "v1.2.0" }).status, "ok");
+});
+
 test("drift refuses forged markers without the matching release milestone", () => {
   const gh = fake({
     issues: [
