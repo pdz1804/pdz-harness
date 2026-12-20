@@ -82,7 +82,12 @@ export const countsLine = (comments) =>
 export function buildReview(input, diff) {
   const inline = [];
   const moved = [];
-  for (const c of input.comments) (onDiff(c, diff) ? inline : moved).push(c);
+  const nits = [];
+  for (const c of input.comments) {
+    // An open thread holds the merge gate regardless of its label, so a nit goes to the summary instead.
+    if (c.severity === "nit") nits.push(c);
+    else (onDiff(c, diff) ? inline : moved).push(c);
+  }
 
   // GitHub rejects a review with too many inline comments and the whole review is lost, so the least severe overflow into the summary.
   // Array.sort is stable, so input order holds within a severity.
@@ -99,6 +104,7 @@ export function buildReview(input, diff) {
   };
   const parts = [input.summary.trim(), countsLine(input.comments)];
   if (moved.length) parts.push(`### Findings outside the changed lines\n\n${moved.map(item).join("\n")}`);
+  if (nits.length) parts.push(`### Nits\n\n${nits.map(item).join("\n")}`);
   if (more.length) parts.push(`### More findings\n\n${more.map(item).join("\n")}`);
   parts.push(`<!-- pdz-verdict: ${input.verdict} sha=${input.commit} reviewer=${input.reviewer} -->`);
 
@@ -110,7 +116,7 @@ export function buildReview(input, diff) {
     return out;
   });
   // An author cannot approve or request changes on their own pull request, so the verdict lives in the body.
-  return { payload: { commit_id: input.commit, event: "COMMENT", body: parts.join("\n\n"), comments }, moved: [...moved, ...more] };
+  return { payload: { commit_id: input.commit, event: "COMMENT", body: parts.join("\n\n"), comments }, moved: [...moved, ...nits, ...more] };
 }
 
 // `gh api --paginate` prints one JSON array per page, back to back.

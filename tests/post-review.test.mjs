@@ -103,51 +103,113 @@ test("a comment outside the diff moves into the summary and still counts", () =>
   );
   assert.equal(moved.length, 2);
   assert.equal(payload.comments.length, 1);
-  assert.match(payload.body, /### Findings outside the changed lines/);
-  assert.match(payload.body, /`src\/a\.js:99`/);
-  assert.match(payload.body, /`src\/other\.js:1`/);
+  const [outside, nits] = payload.body.split("### Nits");
+  assert.match(outside, /### Findings outside the changed lines/);
+  assert.match(outside, /`src\/a\.js:99`/);
+  assert.doesNotMatch(outside, /`src\/other\.js:1`/);
+  assert.match(nits, /`src\/other\.js:1`/);
   assert.match(payload.body, /1 must fix, 1 should fix, 1 nit\b/);
 });
 
 test("a multi-line comment carries start_line and start_side", () => {
   const { payload } = buildReview(
-    input({ comments: [{ path: "src/a.js", line: 4, startLine: 2, severity: "nit", body: "Range." }] }),
+    input({ comments: [{ path: "src/a.js", line: 4, startLine: 2, severity: "should-fix", body: "Range." }] }),
     changedLines([{ filename: "src/a.js", patch: PATCH }]),
   );
-  assert.deepEqual(payload.comments[0], { path: "src/a.js", line: 4, side: "RIGHT", start_line: 2, start_side: "RIGHT", body: "**nit** Range." });
+  assert.deepEqual(payload.comments[0], { path: "src/a.js", line: 4, side: "RIGHT", start_line: 2, start_side: "RIGHT", body: "**should-fix** Range." });
 });
 
 test("a range that crosses a gap between hunks moves to the summary", () => {
   const { payload, moved } = buildReview(
-    input({ comments: [{ path: "src/a.js", line: 31, startLine: 3, severity: "nit", body: "Spans hunks." }] }),
+    input({ comments: [{ path: "src/a.js", line: 31, startLine: 3, severity: "should-fix", body: "Spans hunks." }] }),
     changedLines([{ filename: "src/a.js", patch: PATCH }]),
   );
   assert.equal(moved.length, 1);
   assert.equal(payload.comments.length, 0);
+  assert.match(payload.body, /### Findings outside the changed lines/);
 });
 
 test("a single-line comment does not carry start_line", () => {
   const { payload } = buildReview(
-    input({ comments: [{ path: "src/a.js", line: 3, startLine: 3, severity: "nit", body: "One." }] }),
+    input({ comments: [{ path: "src/a.js", line: 3, startLine: 3, severity: "should-fix", body: "One." }] }),
     changedLines([{ filename: "src/a.js", patch: PATCH }]),
   );
   assert.equal("start_line" in payload.comments[0], false);
 });
 
+test("a nit on a changed line goes under the Nits heading and never becomes an inline comment", () => {
+  const { payload, moved } = buildReview(
+    input({
+      comments: [
+        { path: "src/a.js", line: 3, severity: "must-fix", body: "Wrong." },
+        { path: "src/a.js", line: 4, severity: "nit", body: "Rename this." },
+      ],
+    }),
+    changedLines([{ filename: "src/a.js", patch: PATCH }]),
+  );
+  assert.deepEqual(payload.comments, [{ path: "src/a.js", line: 3, side: "RIGHT", body: "**must-fix** Wrong." }]);
+  assert.equal(moved.length, 1);
+  assert.match(payload.body, /### Nits\n\n- \*\*nit\*\* `src\/a\.js:4`: Rename this\./);
+  assert.match(payload.body, /1 must fix, 0 should fix, 1 nit\b/);
+});
+
+test("a should-fix on a changed line stays an inline thread", () => {
+  const { payload, moved } = buildReview(
+    input({ comments: [{ path: "src/a.js", line: 3, severity: "should-fix", body: "Tighten this." }] }),
+    changedLines([{ filename: "src/a.js", patch: PATCH }]),
+  );
+  assert.equal(moved.length, 0);
+  assert.deepEqual(payload.comments, [{ path: "src/a.js", line: 3, side: "RIGHT", body: "**should-fix** Tighten this." }]);
+  assert.doesNotMatch(payload.body, /### Nits/);
+});
+
+test("a review of only nits is valid and posts no inline comments", () => {
+  const only = input({
+    verdict: "ready",
+    comments: [
+      { path: "src/a.js", line: 3, severity: "nit", body: "Tidy one." },
+      { path: "src/a.js", line: 4, severity: "nit", body: "Tidy two." },
+    ],
+  });
+  assert.deepEqual(validateInput(only), []);
+  const { gh, calls } = fakeGh();
+  const res = postReview(only, { gh });
+  assert.equal(res.status, "ok");
+  assert.deepEqual(calls.posted.comments, []);
+  assert.match(calls.posted.body, /### Nits\n\n- \*\*nit\*\* `src\/a\.js:3`: Tidy one\.\n- \*\*nit\*\* `src\/a\.js:4`: Tidy two\./);
+  assert.match(calls.posted.body, /0 must fix, 0 should fix, 2 nits/);
+  assert.match(calls.posted.body, /pdz-verdict: ready/);
+});
+
+test("nits do not take inline slots from findings that need a thread", () => {
+  const patch = `@@ -1,0 +1,55 @@\n${Array.from({ length: 55 }, (_, i) => `+l${i}`).join("\n")}`;
+  const comments = [
+    ...Array.from({ length: 50 }, (_, i) => ({ path: "a.js", line: i + 1, severity: "should-fix", body: `s${i}` })),
+    ...Array.from({ length: 5 }, (_, i) => ({ path: "a.js", line: i + 51, severity: "nit", body: `n${i}` })),
+  ];
+  const { payload, moved } = buildReview(input({ comments }), changedLines([{ filename: "a.js", patch }]));
+  assert.equal(payload.comments.length, 50);
+  assert.equal(payload.comments.every((c) => c.body.startsWith("**should-fix**")), true);
+  assert.equal(moved.length, 5);
+  assert.doesNotMatch(payload.body, /### More findings/);
+  const nits = payload.body.split("### Nits")[1];
+  assert.equal(nits.match(/^- \*\*nit\*\* `a\.js:\d+`/gm).length, 5);
+  assert.match(payload.body, /0 must fix, 50 should fix, 5 nits/);
+});
+
 test("more than 50 inline comments: the least severe overflow into More findings", () => {
   const patch = `@@ -1,0 +1,60 @@\n${Array.from({ length: 60 }, (_, i) => `+l${i}`).join("\n")}`;
-  const sev = (i) => (i < 5 ? "must-fix" : i < 30 ? "should-fix" : "nit");
+  const sev = (i) => (i < 5 ? "must-fix" : "should-fix");
   // Reverse the order so severity ranking, not input order, decides what is kept.
   const comments = Array.from({ length: 60 }, (_, i) => ({ path: "a.js", line: i + 1, severity: sev(i), body: `c${i}` })).reverse();
   const { payload, moved } = buildReview(input({ comments }), changedLines([{ filename: "a.js", patch }]));
   assert.equal(payload.comments.length, 50);
   assert.equal(moved.length, 10);
   assert.equal(payload.comments.filter((c) => c.body.startsWith("**must-fix**")).length, 5);
-  assert.equal(payload.comments.filter((c) => c.body.startsWith("**should-fix**")).length, 25);
-  assert.equal(payload.comments.filter((c) => c.body.startsWith("**nit**")).length, 20);
+  assert.equal(payload.comments.filter((c) => c.body.startsWith("**should-fix**")).length, 45);
   const more = payload.body.split("### More findings")[1];
-  assert.equal(more.match(/^- \*\*nit\*\* `a\.js:\d+`/gm).length, 10);
-  assert.match(payload.body, /5 must fix, 25 should fix, 30 nits/);
+  assert.equal(more.match(/^- \*\*should-fix\*\* `a\.js:\d+`/gm).length, 10);
+  assert.match(payload.body, /5 must fix, 55 should fix, 0 nits/);
   assert.doesNotMatch(payload.body, /Findings outside the changed lines/);
 });
 
