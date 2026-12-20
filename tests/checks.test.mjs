@@ -182,6 +182,16 @@ test("the status workflow in this repo is the copy pdz-setup hands out", () => {
   }
 });
 
+test("each status workflow matches its pdz-setup asset byte for byte", () => {
+  for (const name of ["status.yml", "status-signal.yml", "clear-status.yml"]) {
+    const repoPath = `.github/workflows/${name}`;
+    const assetPath = `skills/pdz-setup/assets/${name}`;
+    const repo = readFileSync(new URL(`../${repoPath}`, import.meta.url));
+    const asset = readFileSync(new URL(`../${assetPath}`, import.meta.url));
+    assert.ok(asset.equals(repo), `${assetPath} differs from ${repoPath}: run cp ${repoPath} ${assetPath}`);
+  }
+});
+
 const workflow = (name) => readFileSync(new URL(`../.github/workflows/${name}.yml`, import.meta.url), "utf8").replaceAll("\r\n", "\n");
 
 // The shipped workflows use ordinary YAML keys and indented scalars.
