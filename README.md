@@ -34,12 +34,13 @@ The scripts behind them:
 
 | Command | Says yes only when |
 |---|---|
-| `merge-gate` | every job finished and passed, logs are clean, every review thread is resolved, and a verdict exists for this exact commit |
+| `merge-gate` | every job finished and passed (a required job that skipped every real step blocks), logs are clean, every review thread is resolved, and a verdict exists for this exact commit; with `--repo` the config comes from the base branch |
 | `repo-check` | the repo has what the [standard](docs/specs/0002-repo-standard.md) requires for its kind |
 | `worktree` | a worktree is created from a fresh base, and removed only when its work is merged and nothing is left behind |
-| `post-review` | every line comment lands on a changed line |
+| `post-review` | every must-fix or should-fix comment lands on a changed line, and nits go to the summary under `### Nits` |
 | `skill-check` | skill names, sizes and links are right, and each action has exactly one owner |
-| `private-check` | no secret, home folder, private link or private word is in the files |
+| `private-check` | no secret, home folder, private link or private word is in the files or git history (GitHub's own bot trailers excepted), and with `--published` none is in the published GitHub text or old commits |
+| `release-notes` | a release body has no front matter and its repository-relative links point at the tag |
 | `track` | in `files` mode, a task's state matches git and a release has no task left; in `github` mode, a plan becomes issues once, a taken task is not taken twice, a release has no open task, and `publish` writes the live milestone table |
 | `mine` | `mine` counts repeated flows in your Claude and Codex history, redacted and kept outside every repo; `lint` refuses a draft with a URL or a shell line; `install` copies a draft you approved by its hash; `purge` empties what was kept |
 | `page` | a Markdown document turned into a reading page reads well in light, dark and phone width |
