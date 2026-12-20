@@ -223,3 +223,76 @@ test("a verdict that does not say reviewer=agent refuses", () => {
 test("required checks that are not green on the head refuse the carry", () => {
   refused(judgeCarry(oneMerge({ checksGreen: false })), /required checks are not green/);
 });
+
+test("a missing or failed compare with the head refuses the carry", () => {
+  const f = oneMerge();
+  refused(judgeCarry({ ...f, compareJtoH: undefined }), /cannot compare aaaaaaa with head bbbbbbb \(no compare answer\)/);
+  refused(judgeCarry({ ...f, compareJtoH: null }), /cannot compare aaaaaaa with head bbbbbbb \(no compare answer\)/);
+  refused(judgeCarry({ ...f, compareJtoH: { error: "HTTP 500" } }), /cannot compare aaaaaaa with head bbbbbbb \(HTTP 500\)/);
+});
+
+test("a missing or failed compare for either commit list refuses the carry", () => {
+  const f = oneMerge();
+  refused(judgeCarry({ ...f, compareBaseToH: undefined }), /cannot read the head commit list \(no compare answer\)/);
+  refused(judgeCarry({ ...f, compareBaseToH: { ...f.compareBaseToH, error: "HTTP 502" } }), /cannot read the head commit list \(HTTP 502\)/);
+  refused(judgeCarry({ ...f, compareBaseToJ: undefined }), /cannot read the judged commit list \(no compare answer\)/);
+  refused(judgeCarry({ ...f, compareBaseToJ: { ...f.compareBaseToJ, error: "HTTP 503" } }), /cannot read the judged commit list \(HTTP 503\)/);
+});
+
+test("a missing or failed compare for a second parent refuses the carry", () => {
+  const f = oneMerge();
+  refused(judgeCarry({ ...f, parentCompares: {} }), /cannot tell whether 1111111 is in main \(no compare answer\)/);
+  refused(judgeCarry({ ...f, parentCompares: { [B0]: { error: "HTTP 504" } } }), /cannot tell whether 1111111 is in main \(HTTP 504\)/);
+});
+
+test("a judged commit reported ahead but behind the head refuses the carry", () => {
+  const f = oneMerge();
+  refused(judgeCarry({ ...f, compareJtoH: { ...f.compareJtoH, status: "ahead", behind_by: 2 } }), /is not an ancestor of head/);
+});
+
+test("a head or verdict commit that is not a full sha refuses the carry", () => {
+  const f = oneMerge();
+  for (const sha of [undefined, "abc123", "a".repeat(39), "g".repeat(40)]) {
+    refused(judgeCarry({ ...f, verdict: { ...READY, sha } }), /does not name a full commit sha/);
+    refused(judgeCarry({ ...f, headSha: sha }), /does not name a full commit sha/);
+  }
+});
+
+test("a verdict naming the head itself is not an older commit and refuses the carry", () => {
+  refused(judgeCarry(oneMerge({ headSha: J })), /head commit itself, not an older commit/);
+});
+
+test("a file entry with no name refuses the carry", () => {
+  const f = oneMerge();
+  refused(judgeCarry({ ...f, compareBaseToH: { ...f.compareBaseToH, files: [{ status: "modified", patch: PATCH }] } }), /has no name/);
+  refused(judgeCarry({ ...f, compareBaseToH: { ...f.compareBaseToH, files: [{ filename: "", status: "modified", patch: PATCH }] } }), /has no name/);
+});
+
+test("a merge chain that does not end at the head or holds an extra commit refuses", () => {
+  const f = oneMerge();
+  const M2 = "c".repeat(40);
+  refused(
+    judgeCarry({ ...f, headSha: H2, compareBaseToH: { ...f.compareBaseToH, total_commits: 2, commits: [commit(J, [B0]), commit(M1, [J, B0])] } }),
+    /head ddddddd is not the end of the merge chain from aaaaaaa/,
+  );
+  const side = commit(M2, [OTHER, B0]);
+  refused(
+    judgeCarry({
+      ...f,
+      compareBaseToH: { ...f.compareBaseToH, total_commits: 3, commits: [commit(J, [B0]), commit(M1, [J, B0]), side] },
+    }),
+    /commit ccccccc is not on the first-parent chain from aaaaaaa to head bbbbbbb/,
+  );
+  refused(
+    judgeCarry({
+      ...f,
+      headSha: H2,
+      compareBaseToH: {
+        ...f.compareBaseToH,
+        total_commits: 4,
+        commits: [commit(J, [B0]), commit(M1, [J, B0]), commit(M2, [M1, B0]), commit(M1, [M2, B0])],
+      },
+    }),
+    /commit bbbbbbb repeats on the merge chain from aaaaaaa/,
+  );
+});

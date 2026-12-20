@@ -957,6 +957,40 @@ test("a refused carry keeps the older-commit block and adds the reason", () => {
   has(cut, "patch against main is missing");
 });
 
+test("fetch layer: an API error in any carry compare fails closed", () => {
+  const cases = [
+    [`api repos/owner/repo/compare/${CARRY_SH}...${SHA}`, "cannot compare", "HTTP 500"],
+    [`api repos/owner/repo/compare/main...${CARRY_SH}`, "cannot read the judged commit list", "HTTP 502"],
+    [`api repos/owner/repo/compare/main...${OLD}`, "cannot tell whether", "HTTP 503"],
+  ];
+  for (const [key, expected, error] of cases) {
+    const { gh } = fakeGh(carryTable({ [key]: new Error(error) }));
+    const r = check({ gh, number: 7, config: carryConfig(), settings: {}, now: NOW });
+    assert.equal(r.status, "blocked", key);
+    has(r, "older commit");
+    has(r, expected);
+    has(r, error);
+    assert.equal(r.carried, undefined);
+  }
+});
+
+test("fetch layer: an empty answer for any carry compare fails closed", () => {
+  const cases = [
+    [`api repos/owner/repo/compare/${CARRY_SH}...${SHA}`, "cannot compare"],
+    [`api repos/owner/repo/compare/main...${CARRY_SH}`, "cannot read the judged commit list"],
+    [`api repos/owner/repo/compare/main...${OLD}`, "cannot tell whether"],
+  ];
+  for (const [key, expected] of cases) {
+    const { gh } = fakeGh(carryTable({ [key]: null }));
+    const r = check({ gh, number: 7, config: carryConfig(), settings: {}, now: NOW });
+    assert.equal(r.status, "blocked", key);
+    has(r, "older commit");
+    has(r, expected);
+    has(r, "no compare answer");
+    assert.equal(r.carried, undefined);
+  }
+});
+
 test("the carry flag off keeps the old block and a non-boolean flag blocks as invalid config", () => {
   const { gh } = fakeGh(carryTable());
   const off = check({ gh, number: 7, config: { ...good().config, carryVerdictOverBaseMerge: false }, settings: {}, now: NOW });
