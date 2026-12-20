@@ -13,6 +13,6 @@ updated: 2026-12-20
 | Secrets and private data | `private-check --all`, gitleaks | private-check: pre-commit, pre-push, `npm run check`, CI `checks`; gitleaks over the full history: CI `secrets` only (not `npm run check`) | none |
 | Workflow safety | zizmor | CI `workflows` only (not `npm run check`) | none |
 | Repo standard | `node scripts/pdz.mjs repo-check` | `npm run check`, CI `checks` | none |
-| Scripts parse | `node --check scripts/*.mjs scripts/lib/*.mjs` | CI `checks` only (not `npm run check`) | none |
+| Scripts parse | `for f in scripts/*.mjs scripts/lib/*.mjs; do node --check "$f"; done` | CI `checks` only (not `npm run check`) | none |
 | Backend, frontend | not needed: the kit has no server and no screen of its own | | |
 | Skill triggers and with/without-skill runs | `tests/triggers/` requests run by hand in Claude Code and Codex | before each release | needs a model, so not in CI |
