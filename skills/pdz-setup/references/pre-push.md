@@ -8,7 +8,7 @@ Copy [the fast pre-push hook](../assets/pre-push) to `.githooks/pre-push` (or th
 
 1. Replace `<changed-file test command>` with the repo's command that accepts the changed files in `$changed`:
    - Node with Vitest: `pnpm exec vitest related $changed --run`
-   - Node with the built-in runner: filter `$changed` to the test files it runs, for example `node --test $(echo "$changed" | grep -E '\.test\.mjs$')`
+   - Node with the built-in runner: filter `$changed` to the test files it runs and exit 0 when none matched, for example `tests=$(echo "$changed" | grep -E '\.test\.mjs$'); [ -n "$tests" ] || exit 0; node --test $tests`
    - Python with pytest: `uv run pytest $changed`
 2. Keep the types or lint steps that already ran on pre-push when they fit within the limit.
 3. The hook compares the branch head with the merge base of the remote's default branch (`<remote>/HEAD`), so it runs tests only for files changed on this branch. Renames and deletions are skipped (`--diff-filter=ACMR`). When no base branch is found, the hook refuses the push and prints the `git remote set-head` command that sets it.
