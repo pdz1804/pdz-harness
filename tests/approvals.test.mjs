@@ -161,9 +161,9 @@ test("approvals check refuses an entry with extra keys", async () => {
 
 test("approvals check refuses approvedBy equal to the decider", async () => {
   const res = await check(settingsWith({ decider: "the-decider", standingApprovals: [entry({ approvedBy: "the-decider" })] }));
-  blockedWith(res, /decider/);
+  blockedWith(res, /approvedBy is the decider/);
   const sameName = await check(settingsWith({ ownerLogin: "the-decider", decider: "the-decider", standingApprovals: [entry({ approvedBy: "the-decider" })] }));
-  blockedWith(sameName, /decider/);
+  blockedWith(sameName, /approvedBy is the decider/);
 });
 
 test("approvals check refuses approvedBy that is an agent or worker login", async () => {
@@ -248,4 +248,16 @@ test("approvals list marks entries invalid when settings have no owner login", a
   assert.equal(res.code, 0);
   assert.match(res.out, /sa-1.*invalid.*no ownerLogin/);
   assert.doesNotMatch(res.out, /live/);
+});
+
+test("approvals refuses stray positional arguments on every subcommand", async () => {
+  const list = await run(settingsWith(), ["list", "extra"]);
+  assert.equal(list.code, 64);
+  assert.match(list.err, /Usage/);
+  const add = await run({ ownerLogin: OWNER }, ["add", "--scope", "release", "--repo", REPO, "--expires", EXPIRES, "extra"], { stdin: { isTTY: true } });
+  assert.equal(add.code, 64);
+  assert.match(add.err, /Usage/);
+  const checkRes = await run(settingsWith(), ["check", "--scope", "release", "--repo", REPO, "extra"]);
+  assert.equal(checkRes.code, 64);
+  assert.match(checkRes.err, /Usage/);
 });

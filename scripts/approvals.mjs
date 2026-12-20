@@ -100,7 +100,11 @@ export async function main(argv, deps = {}) {
     process.stderr.write(`${e.message}\n${USAGE}\n`);
     return EXIT.USAGE;
   }
-  const [sub] = positionals;
+  const [sub, ...extra] = positionals;
+  if (extra.length) {
+    process.stderr.write(`${USAGE}\n`);
+    return EXIT.USAGE;
+  }
   const now = deps.now ?? Date.now();
   if (sub === "add") return add(values, deps, now);
   if (sub === "list") {
@@ -109,7 +113,7 @@ export async function main(argv, deps = {}) {
     return EXIT.OK;
   }
   if (sub === "check") {
-    if (positionals.length !== 1 || !values.scope || !values.repo) {
+    if (!values.scope || !values.repo) {
       process.stderr.write(`${USAGE}\n`);
       return EXIT.USAGE;
     }
