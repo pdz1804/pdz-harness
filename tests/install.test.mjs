@@ -344,6 +344,34 @@ test("an upgrade in copy mode removes what the repo dropped", () => {
   }
 });
 
+test("a changed directory flag keeps installed items the repo still ships", () => {
+  const s = setup();
+  try {
+    mkdirSync(join(s.repo, "agents"));
+    writeFileSync(join(s.repo, "agents", "pdz-x.md"), "---\nname: pdz-x\ndescription: x\n---\nbody\n");
+    const opts = { ...s.opts, claudeAgentsDir: join(s.base, "ca"), codexAgentsDir: join(s.base, "xa") };
+    assert.equal(install(opts).code, 0);
+    const moved = { ...opts, claudeDir: join(s.base, "claude2"), claudeAgentsDir: undefined };
+    const second = install(moved);
+    assert.equal(second.code, 0);
+    assert.ok(!second.result.lines.some((l) => l.startsWith("remove")), second.result.lines.join("\n"));
+    for (const dir of [opts.claudeDir, opts.codexDir]) {
+      for (const skill of ["pdz-a", "pdz-b"]) assert.ok(existsSync(join(dir, skill, "SKILL.md")));
+    }
+    assert.ok(existsSync(join(opts.claudeAgentsDir, "pdz-x.md")));
+    assert.ok(existsSync(join(opts.codexAgentsDir, "pdz-x.toml")));
+    assert.ok(existsSync(join(moved.claudeDir, "pdz-a", "SKILL.md")), "the new folder gets its links");
+    const kept = manifest(s.home).items.map((i) => i.path);
+    for (const dir of [opts.claudeDir, opts.codexDir]) {
+      for (const skill of ["pdz-a", "pdz-b"]) assert.ok(kept.includes(join(dir, skill)));
+    }
+    assert.ok(kept.includes(join(opts.claudeAgentsDir, "pdz-x.md")));
+    assert.ok(kept.includes(join(opts.codexAgentsDir, "pdz-x.toml")));
+  } finally {
+    s.done();
+  }
+});
+
 test("a dropped item changed by hand is refused and stays on disk", () => {
   const s = setup();
   try {

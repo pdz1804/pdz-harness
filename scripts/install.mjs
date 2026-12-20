@@ -4,7 +4,7 @@ import {
   rmdirSync, rmSync, symlinkSync, unlinkSync, writeFileSync,
 } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { parseArgs } from "node:util";
 import { fileURLToPath } from "node:url";
 import { EXIT, print, runMain } from "./lib/cli.mjs";
@@ -140,6 +140,14 @@ function wanted({ repo, claudeDir, codexDir, claudeAgentsDir, codexAgentsDir, co
   return items;
 }
 
+// CLI flags decide what to install now; only a source the repo stopped shipping may be removed.
+function sourceGone(repo, manifest, item) {
+  if (typeof manifest.source !== "string" || typeof item.target !== "string") return false;
+  const rel = relative(manifest.source, item.target);
+  if (!rel || rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) return false;
+  return !existsSync(join(repo, rel));
+}
+
 export function planInstall(opts) {
   const manifest = readManifest(opts.home);
   const owned = new Map((manifest?.items ?? []).map((i) => [i.path, i]));
@@ -162,7 +170,7 @@ export function planInstall(opts) {
     }
   }
   for (const item of manifest?.items ?? []) {
-    if (wantPaths.has(item.path)) continue;
+    if (wantPaths.has(item.path) || !sourceGone(opts.repo, manifest, item)) continue;
     const why = whyNotOurs(item);
     if (why) refusals.push(why);
     else actions.push({ op: "remove", kind: item.kind, path: item.path, old: item });
