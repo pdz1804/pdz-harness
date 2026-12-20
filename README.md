@@ -97,8 +97,18 @@ In Claude Code, type `/pdz-cooking` (or any skill name). In Codex, type `$pdz-co
 ```sh
 npm run setup   # turns on the git hooks
 npm test        # all tests
-npm run check   # everything CI checks
+npm run check   # skill-check, private-check --all, repo-check and npm test
 ```
+
+`npm run check` does not cover three CI jobs:
+
+| CI job | Command | Needs |
+|---|---|---|
+| `secrets` | gitleaks over the full git history | gitleaks, in CI only |
+| `workflows` | zizmor over the workflows | `uvx`, in CI only |
+| `pages` | `node scripts/pdz.mjs page build plans/v0.1.0/plan.md --out .pdz/out/plan.html`, then `page check .pdz/out/plan.html --out .pdz/out/shots` | Chrome or Edge, or `PDZ_CHROME` pointing at a Chromium browser |
+
+CI's `checks` job also parses every script with `node --check`.
 
 ## How it is built
 
