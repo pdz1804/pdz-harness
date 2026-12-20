@@ -63,7 +63,7 @@ Done when you have a short table: task, files, depends on, runs with.
 
 For each task:
 
-1. `pdz worktree create <task> --base <main branch>` makes a fresh worktree from the fetched base. Work only inside it.
+1. `pdz worktree create <task> --base <main branch>` makes a fresh worktree from the fetched base; it needs a reachable `origin` remote, or `--no-fetch` to branch from the local base (which may be stale). Work only inside it.
 2. When the task brief or a report hands over a patch (from pdz-debugging), apply it first: run `git apply <patch>` in the worktree, confirm with `git status` that it applied, and say so in your report. If it does not apply, stop and report why.
 3. Write the test first when the behaviour can be tested. For a bug, the first commit is a test that fails because of the bug; prove the cause before you change the code.
 4. Make the change in small steps. Follow the repo's patterns; add no abstraction that does not remove real complexity.

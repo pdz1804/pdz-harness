@@ -36,7 +36,7 @@ The scripts behind them:
 |---|---|
 | `merge-gate` | every job finished and passed (a required job that skipped every real step blocks), logs are clean, every review thread is resolved, and a verdict exists for this exact commit; with `--repo` the config comes from the base branch |
 | `repo-check` | the repo has what the [standard](docs/specs/0002-repo-standard.md) requires for its kind |
-| `worktree` | a worktree is created from a fresh base, and removed only when its work is merged and nothing is left behind |
+| `worktree` | a worktree is created from a freshly fetched base (needs a reachable `origin`; `--no-fetch` branches from the local base and warns it may be stale), and removed only when its work is merged and nothing is left behind |
 | `post-review` | every must-fix or should-fix comment lands on a changed line, and nits go to the summary under `### Nits` |
 | `skill-check` | skill names, sizes and links are right, and each action has exactly one owner |
 | `private-check` | no secret, home folder, private link or private word is in the files or git history (GitHub's own bot trailers excepted), and with `--published` none is in the published GitHub text or old commits |
