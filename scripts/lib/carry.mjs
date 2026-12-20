@@ -11,7 +11,8 @@ export function carryEnabled(config) {
 const short = (sha) => String(sha ?? "").slice(0, 7);
 const shaOf = (x) => String(typeof x === "string" ? x : x?.sha ?? "").toLowerCase();
 const HUNK_NUMBERS = /^@@ -\d+(?:,\d+)? \+\d+(?:,\d+)? @@/;
-// GitHub returns at most this many files in one compare; that many may hide the rest.
+// GitHub returns at most this many commits and files in one compare; that many may hide the rest.
+const MAX_COMPARE_COMMITS = 250;
 const MAX_COMPARE_FILES = 300;
 
 export function normalizePatch(patch) {
@@ -26,7 +27,9 @@ function commitsOf(compare, label) {
   if (!compare || typeof compare !== "object" || compare.error) return { reason: `cannot read the ${label} commit list (${compare?.error ?? "no compare answer"}): a new verdict is needed` };
   if (compare.truncated) return { reason: `the ${label} commit list is truncated: a new verdict is needed` };
   if (!Array.isArray(compare.commits)) return { reason: `the ${label} commit list is missing: a new verdict is needed` };
-  if (typeof compare.total_commits === "number" && Number.isFinite(compare.total_commits) && compare.commits.length !== compare.total_commits) {
+  if (typeof compare.total_commits !== "number" || !Number.isFinite(compare.total_commits)) return { reason: `the ${label} commit list has no usable total: a new verdict is needed` };
+  if (compare.commits.length >= MAX_COMPARE_COMMITS) return { reason: `the ${label} commit list may be truncated (${compare.commits.length} commits): a new verdict is needed` };
+  if (compare.commits.length !== compare.total_commits) {
     return { reason: `the ${label} commit list is truncated (${compare.commits.length} of ${compare.total_commits}): a new verdict is needed` };
   }
   return { commits: compare.commits };

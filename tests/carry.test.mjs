@@ -182,16 +182,33 @@ test("a missing, absent or truncated patch refuses", () => {
   refused(judgeCarry({ ...f, compareBaseToH: { ...f.compareBaseToH, files: [{ filename: "src/a.js", status: "modified" }] } }), /missing or truncated/);
   refused(judgeCarry({ ...f, compareBaseToH: { ...f.compareBaseToH, files: [{ filename: "src/a.js", status: "modified", patch: null }] } }), /missing or truncated/);
   refused(judgeCarry({ ...f, compareBaseToH: { ...f.compareBaseToH, files: [{ filename: "src/a.js", status: "modified", patch: "" }] } }), /missing or truncated/);
-  refused(judgeCarry({ ...f, compareBaseToH: { ...f.compareBaseToH, truncated: true } }), /truncated/);
-  refused(judgeCarry({ ...f, compareBaseToJ: { ...f.compareBaseToJ, files: undefined } }), /missing/);
-  const many = Array.from({ length: 300 }, (_, i) => ({ filename: `f${i}.js`, status: "modified", patch: "@@ -1 +1 @@\n+x" }));
-  refused(judgeCarry({ ...f, compareBaseToH: { ...f.compareBaseToH, files: many } }), /may be truncated/);
+  refused(judgeCarry({ ...f, compareBaseToJ: { ...f.compareBaseToJ, files: undefined } }), /judged commit patch against main is missing/);
 });
 
-test("a missing commit list or a truncated commit list refuses", () => {
+test("a truncated or unreadable commit list refuses before the files are read", () => {
   const f = oneMerge();
-  refused(judgeCarry({ ...f, compareBaseToH: { ...f.compareBaseToH, total_commits: 5 } }), /commit list is truncated/);
-  refused(judgeCarry({ ...f, compareBaseToJ: { ...f.compareBaseToJ, commits: undefined } }), /commit list is missing/);
+  refused(judgeCarry({ ...f, compareBaseToH: { ...f.compareBaseToH, truncated: true, files: undefined } }), /head commit list is truncated/);
+  for (const total of [undefined, null, "2", Number.NaN, Number.POSITIVE_INFINITY]) {
+    const withoutTotal = { ...f.compareBaseToH };
+    if (total === undefined) delete withoutTotal.total_commits;
+    else withoutTotal.total_commits = total;
+    refused(judgeCarry({ ...f, compareBaseToH: withoutTotal }), /head commit list has no usable total/);
+  }
+  refused(judgeCarry({ ...f, compareBaseToH: { ...f.compareBaseToH, total_commits: 5 } }), /head commit list is truncated \(2 of 5\)/);
+  const full = Array.from({ length: 250 }, (_, i) => commit(i.toString(16).padStart(40, "0"), [J, B0]));
+  refused(judgeCarry({ ...f, compareBaseToH: { ...f.compareBaseToH, commits: full, total_commits: 250 } }), /head commit list may be truncated \(250 commits\)/);
+  refused(judgeCarry({ ...f, compareBaseToJ: { ...f.compareBaseToJ, commits: undefined } }), /judged commit list is missing/);
+});
+
+test("a files list cut at the compare limit refuses separately from the commit list", () => {
+  const f = oneMerge();
+  const many = Array.from({ length: 300 }, (_, i) => ({ filename: `f${i}.js`, status: "modified", patch: "@@ -1 +1 @@\n+x" }));
+  refused(judgeCarry({ ...f, compareBaseToH: { ...f.compareBaseToH, files: many } }), /head patch against main may be truncated \(300 files\)/);
+  const justUnder = many.slice(0, 299);
+  assert.deepEqual(
+    judgeCarry({ ...f, compareBaseToH: { ...f.compareBaseToH, files: justUnder }, compareBaseToJ: { ...f.compareBaseToJ, files: justUnder } }),
+    { ok: true, sha: J, merges: 1 },
+  );
 });
 
 test("a verdict that is not ready refuses", () => {
