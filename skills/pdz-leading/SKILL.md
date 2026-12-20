@@ -77,6 +77,8 @@ A worker's report is a claim. Check the branch: the commits exist, the named tes
 | BLOCKED | `github` mode: `pdz track move <n> blocked --note "<why>"`; `files` mode: ask pdz-planning to put the reason in the row's Note column. Take another task |
 | NEEDS_CONTEXT | add what is missing and send a new brief, once |
 
+**Push queue.** Pushes are serialized by the lead: one push queue per machine. Each push runs the pre-push hook, and two at once make timing tests fail and stretch both runs. A worker hands over a ready branch and waits; the lead pushes one branch at a time, in order, and says when the run ends. No worker retries a push on its own: a failed, slow or stopped push goes back to the lead with its log. Push steps are in pdz-cooking, stage 7.
+
 After a second failure on the same task, stop and report it. The same brief sent twice fails twice.
 
 After each wave of merges in `files` mode, ask pdz-planning for one plan-update pull request that writes every mark. Task pull requests never edit the plan, so they never collide on it. Do not start the release until it is merged.

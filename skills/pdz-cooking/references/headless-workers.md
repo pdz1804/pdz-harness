@@ -74,3 +74,4 @@ Start-Process git -ArgumentList @("push", "-u", "origin", "HEAD") -WorkingDirect
 - A growing log means the hook is still running. Keep waiting; never start a second push of the same branch.
 - The push is done only when the process has exited and the log shows the branch was pushed.
 - A non-zero exit or hook failure is reported with the log. Never hide it or mark a test skipped to get past it.
+- Pushes wait in the lead's push queue, one push per machine at a time. Hand over the ready branch and wait; never retry a push on your own.

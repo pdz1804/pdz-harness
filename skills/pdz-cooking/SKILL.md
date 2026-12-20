@@ -101,7 +101,7 @@ Done when the verdict is `ready` for the current commit.
 
 ### 7. Pull request
 
-1. Push the branch. Push detached with the output in a log file and poll that log until the process exits: a slow pre-push hook must not block a worker in the foreground. See [the detached push recipe](references/headless-workers.md#detached-push). Where the repo installed pdz-setup's fast pre-push tier, the hook runs only the tests of changed files; CI runs the full suite.
+1. Push the branch through the lead's push queue: pushes are serialized, one push queue per machine. A worker hands over a ready branch and waits; do not start a push while another pre-push run is active, and never retry a push on your own: report the failure and its log to the lead. Push detached with the output in a log file and poll that log until the process exits: a slow pre-push hook must not block a worker in the foreground. See [the detached push recipe](references/headless-workers.md#detached-push). Where the repo installed pdz-setup's fast pre-push tier, the hook runs only the tests of changed files; CI runs the full suite.
 2. Open the pull request with the repo's template (`.github/pull_request_template.md`), or with [the default body](assets/pr-body.md) when the repo has none.
 3. Fill every section with facts from stages 5 and 6. In `github` mode the body says `Closes #<n>`; the merge gate refuses without it. In `files` mode it has no closing line, and the pull request never edits `plans/<release>/plan.md`.
 4. Then post the review from stage 6 on the pull request (pdz-reviewing does this with `pdz post-review`), so the verdict is attached to the commit.
@@ -147,6 +147,7 @@ After pdz-shipping returns a passing table:
 
 - No commit to the main branch, except the first commit of a new repo, when pdz-setup asks for it.
 - No `--no-verify`, no force push to a shared branch, no skipped or deleted test to get green.
+- Pushes are serialized by the lead's push queue, one per machine; no worker pushes out of turn or retries a push on its own.
 - No secrets, home folders or private names in any file or message. `pdz private-check` runs in the hooks.
 - Leave the app running at the end when the user tests it by hand, and say where it runs.
 
