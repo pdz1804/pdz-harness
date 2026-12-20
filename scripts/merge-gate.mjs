@@ -58,7 +58,9 @@ function knownLogLinesOf(config, nowMs) {
   return entries.map((k, i) => {
     if (!k || typeof k !== "object" || Array.isArray(k)) throw new Error(`.pdz/config.json: "knownLogLines[${i}]" must be an object with "pattern" and "until"`);
     if (typeof k.pattern !== "string" || !k.pattern.trim()) throw new Error(`.pdz/config.json: "knownLogLines[${i}].pattern" must be a non-empty string, not ${JSON.stringify(k.pattern)}`);
-    const until = typeof k.until === "string" ? Date.parse(`${k.until}T23:59:59.999Z`) : NaN;
+    // Date parsing rolls a bad calendar day into another month or returns NaN, so check the day survives a round trip.
+    const day = typeof k.until === "string" && /^\d{4}-\d{2}-\d{2}$/.test(k.until) ? new Date(`${k.until}T23:59:59.999Z`) : null;
+    const until = day && !Number.isNaN(day.getTime()) && day.toISOString().slice(0, 10) === k.until ? day.getTime() : NaN;
     if (!Number.isFinite(until)) throw new Error(`.pdz/config.json: "knownLogLines[${i}].until" must be a YYYY-MM-DD date, not ${JSON.stringify(k.until)}`);
     return { ...k, re: patternRe(k.pattern), live: until >= nowMs };
   });

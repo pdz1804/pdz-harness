@@ -172,6 +172,11 @@ test("a malformed known log line blocks with the entry and key named", () => {
   const badUntil = evaluate(good(withConfig({ knownLogLines: [{ pattern: "x", until: "soon" }] })));
   assert.equal(badUntil.status, "blocked");
   has(badUntil, "knownLogLines[0].until");
+  for (const until of ["2026-02-30", "2026-13-01", "2026-1-5", "31-12-2026"]) {
+    const bad = evaluate(good(withConfig({ knownLogLines: [{ pattern: "x", until }] })));
+    assert.equal(bad.status, "blocked", until);
+    has(bad, `knownLogLines[0].until" must be a YYYY-MM-DD date, not ${JSON.stringify(until)}`);
+  }
 });
 
 test("a short log blocks", () => {
