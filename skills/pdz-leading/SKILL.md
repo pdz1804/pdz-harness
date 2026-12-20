@@ -92,8 +92,8 @@ If the host has no timer, say so once and report each time the owner's session r
 Go back to step 1 after each result. Without a `decider` (below), stop and ask the owner when:
 - the plan needs approval, or a change would alter the spec;
 - only `human-only`, blocked or needs-detail tasks remain (in `files` mode, tasks whose Note says so);
-- a release, a deploy or anything that cannot be undone is next and was not already approved;
-- a task changes login, money, personal data or a security rule, before it is merged.
+- a release, a deploy or anything that cannot be undone is next and was not already approved (a live standing approval for scope `release` covers the release step only; see "Decide without the owner");
+- a task changes login, money, personal data or a security rule, before it is merged (a live `login` standing approval covers only a login change; see "Decide without the owner").
 
 While one thing waits for the owner, go on with what does not depend on it.
 
@@ -107,14 +107,14 @@ When `~/.pdz/settings.json` names a `decider`, never put a question to the owner
 
 When no fresh agent of that kind can answer, do not decide it yourself: list it under "waits for the owner".
 
-A decider never stands in for the owner before these. List the item under "waits for the owner" and go on with other work:
-- tagging or publishing a release, deploying, or a merge that does either by itself;
+A decider never stands in for the owner before these. A live standing approval for the matching scope lets the lead act without the owner: run `pdz approvals check --scope <release|login> --repo <owner/name>`, cite the returned id in the report and in the decision-log row, and stop for anything outside its scope. Only the owner writes one, from their own terminal with `pdz approvals add`; the decider never creates one. List anything not covered under "waits for the owner" and go on with other work:
+- tagging or publishing a release, deploying, or a merge that does either by itself (a live `release` standing approval covers the release step only, never a deploy);
 - force-pushing or rewriting history;
 - deleting anything the harness did not create;
 - changing branch rules, secrets, token scopes or repo visibility;
 - spending money;
 - sending anything to a person or an outside service in the owner's name. Pushing, pull requests, issues and review requests in the repo being worked on are not this: pdz-cooking, pdz-ticketing and pdz-shipping own them;
-- merging a change to login, money, personal data or a security rule;
+- merging a change to login, money, personal data or a security rule (a live `login` standing approval covers only a login change; money, personal data and security rules still wait for the owner);
 - taking or relabelling a `human-only` task;
 - anything else that cannot be undone, or when unsure whether it can.
 

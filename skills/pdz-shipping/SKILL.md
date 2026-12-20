@@ -56,6 +56,7 @@ While waiting for CI, a review, a release workflow or a deploy, follow pdz-leadi
 
 ### 4. Release (when the plan asks for one)
 
+A release needs the owner's word or a live standing approval: `pdz approvals check --scope release --repo <owner/name>`, and cite its id in the pass/fail table.
 Run `pdz track release vX.Y.Z` first, in both modes. In `files` mode it refuses while a plan mark disagrees with git, so wait for pdz-planning's plan-update pull request to merge. In `github` mode it refuses while a task is open. Either way: finish the task, or move it to a later release with the owner's agreement.
 
 In `github` mode, run `pdz track labels` so the `no-issue` label exists before the release preparation pull request.
