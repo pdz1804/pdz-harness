@@ -127,6 +127,7 @@ A finding with no line and no trigger is not posted. A problem that belongs to n
 - Never change the code under review. Fixing is pdz-cooking's job.
 - A score or a count never decides the verdict on its own. The verdict follows the must-fix findings.
 - Never post secrets or personal data from the code into a comment. Name the file and line instead.
+- Write any text that goes to GitHub or git into a file with a literal (single-quoted) here-string or a file tool, and pass it with `--body-file`, `-F body=@file` or `git commit -F`. Never inline Markdown with backticks in a double-quoted string; post comments with `pdz post-comment`.
 
 ## Report
 
