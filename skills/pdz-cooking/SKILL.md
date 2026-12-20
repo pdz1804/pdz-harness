@@ -57,6 +57,8 @@ Done when every task has: the files it changes, what it depends on, its tests, a
 - List the tasks. Tasks that change the same file, or where one needs another's output, run one after the other. All others may run at the same time, at most three at once.
 - Shared contracts (types, schemas, API shapes) come first, in their own task.
 
+**One task split into stacked pull requests.** If one task needs more than one pull request, stack them: earlier pull requests say `Refs #<n>` or `Part of #<n>` in the body, and only the pull request that finishes the task says `Closes #<n>`. Merge them in order, earlier first; after each merge update the next pull request's branch from its base, because every base update makes its previous review verdict stale. With `carryVerdictOverBaseMerge` in `.pdz/config.json`, a ready verdict on an unchanged diff carries over a clean base merge; otherwise ask for a new review.
+
 Done when you have a short table: task, files, depends on, runs with.
 
 ### 4. Build
@@ -103,7 +105,7 @@ Done when the verdict is `ready` for the current commit.
 
 1. Hand the ready branch to the lead's push queue: pushes are serialized, one push queue per machine. Wait for the lead to run the push; do not start a push while another pre-push run is active, and never retry a push on your own: report the failure and its log to the lead. Push detached with the output in a log file and poll that log until the process exits: a slow pre-push hook must not block a worker in the foreground. See [the detached push recipe](references/headless-workers.md#detached-push). Where the repo installed pdz-setup's fast pre-push tier, the hook runs only the tests of changed files; CI runs the full suite.
 2. Open the pull request with the repo's template (`.github/pull_request_template.md`), or with [the default body](assets/pr-body.md) when the repo has none.
-3. Fill every section with facts from stages 5 and 6. In `github` mode the body says `Closes #<n>`; the merge gate refuses without it. In `files` mode it has no closing line, and the pull request never edits `plans/<release>/plan.md`.
+3. Fill every section with facts from stages 5 and 6. In `github` mode the body links the issue: `Closes #<n>` on the pull request that finishes the task, or `Refs #<n>` / `Part of #<n>` on an earlier pull request of a stack (see Split); the merge gate refuses without a link. In `files` mode it has no closing line, and the pull request never edits `plans/<release>/plan.md`.
 4. Then post the review from stage 6 on the pull request (pdz-reviewing does this with `pdz post-review`), so the verdict is attached to the commit.
 
 Done when the pull request exists and carries a verdict for its head commit.
