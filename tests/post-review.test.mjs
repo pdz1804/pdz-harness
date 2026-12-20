@@ -274,6 +274,25 @@ test("a good input has no errors; bad comment fields are named", () => {
   assert.equal(errs.length, 3);
 });
 
+test("a summary or comment body with a control character or a tab after a letter is refused with its line and character", () => {
+  const summary = validateInput(input({ summary: "line one\nline two \u0007" }));
+  assert.ok(summary.some((e) => /"summary"/.test(e) && /line 2/.test(e) && /U\+0007/.test(e)));
+  const tab = validateInput(input({ comments: [{ path: "a", line: 1, severity: "nit", body: "ok\nfoo\tbar" }] }));
+  assert.ok(tab.some((e) => /comments\[0\]\.body/.test(e) && /line 2/.test(e) && /tab after a letter/.test(e)));
+  const form = validateInput(input({ comments: [{ path: "a", line: 1, severity: "nit", body: "bad\u000c" }] }));
+  assert.ok(form.some((e) => /U\+000C/.test(e)));
+  const back = validateInput(input({ comments: [{ path: "a", line: 1, severity: "nit", body: "bad\u0008" }] }));
+  assert.ok(back.some((e) => /U\+0008/.test(e)));
+});
+
+test("a summary and comment body with backticks, a leading tab and newlines are accepted", () => {
+  const clean = input({
+    summary: "See `pdz post-comment`:\n\tindented",
+    comments: [{ path: "a", line: 1, severity: "nit", body: "`base_url` and `thinking`\n\n\tcode" }],
+  });
+  assert.deepEqual(validateInput(clean), []);
+});
+
 test("main exits 64 on an invalid review file", async () => {
   const dir = mkdtempSync(join(tmpdir(), "pdz-pr-"));
   try {

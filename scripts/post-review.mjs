@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { EXIT, makeGh, print, runMain } from "./lib/cli.mjs";
 import { parseJsonStream } from "./lib/json-stream.mjs";
+import { checkText } from "./lib/text-check.mjs";
 
 const VERDICTS = ["ready", "must-fix", "cannot-verify"];
 const REVIEWERS = ["agent", "bot"];
@@ -24,6 +25,7 @@ export function validateInput(input) {
   if (!VERDICTS.includes(input.verdict)) errors.push(`"verdict" must be one of ${VERDICTS.join(", ")}.`);
   if (!REVIEWERS.includes(input.reviewer)) errors.push(`"reviewer" must be one of ${REVIEWERS.join(", ")}.`);
   if (!isText(input.summary)) errors.push('"summary" must not be empty.');
+  else for (const msg of checkText(input.summary)) errors.push(`"summary" ${msg}.`);
   if (!Array.isArray(input.comments)) errors.push('"comments" must be a list (it may be empty).');
   else {
     input.comments.forEach((c, i) => {
@@ -36,6 +38,7 @@ export function validateInput(input) {
       if (c?.side !== undefined && !SIDES.includes(c.side)) errors.push(`${at}.side must be LEFT or RIGHT.`);
       if (!SEVERITIES.includes(c?.severity)) errors.push(`${at}.severity must be one of ${SEVERITIES.join(", ")}.`);
       if (!isText(c?.body)) errors.push(`${at}.body must not be empty.`);
+      else for (const msg of checkText(c.body)) errors.push(`${at}.body ${msg}.`);
     });
   }
   return errors;
