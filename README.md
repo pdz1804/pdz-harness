@@ -50,8 +50,10 @@ The scripts behind them:
 Needs Node 22 or later, git, and the GitHub CLI (`gh`). The same line works on Windows, macOS and Linux:
 
 ```sh
-npx -y github:pdz1804/pdz-harness install
+npx -y github:pdz1804/pdz-harness#v0.5.0 install
 ```
+
+This pins the latest released tag; use `#main` instead of `#v0.5.0` to track unreleased changes on `main`.
 
 | Coding agent | Where it finds the skills |
 |---|---|
@@ -61,7 +63,7 @@ npx -y github:pdz1804/pdz-harness install
 
 Claude Code can use the plugin marketplace instead: `/plugin marketplace add pdz1804/pdz-harness`, then `/plugin install pdz@pdz-harness`.
 
-To work on the harness itself, clone it and run `node scripts/pdz.mjs install`, which links to your clone. A `pdz-*` folder or file that the installer did not create is never touched. Upgrade by running the command again (or `git pull` in a clone). Remove everything with `npx -y github:pdz1804/pdz-harness install --uninstall`.
+To work on the harness itself, clone it and run `node scripts/pdz.mjs install`, which links to your clone. A `pdz-*` folder or file that the installer did not create is never touched. Upgrade with `npx -y github:pdz1804/pdz-harness#v0.5.0 install` again (or `git pull` in a clone). Remove everything with `npx -y github:pdz1804/pdz-harness#v0.5.0 install --uninstall`.
 
 Then fill in `~/.pdz/settings.json`:
 
@@ -97,8 +99,18 @@ In Claude Code, type `/pdz-cooking` (or any skill name). In Codex, type `$pdz-co
 ```sh
 npm run setup   # turns on the git hooks
 npm test        # all tests
-npm run check   # everything CI checks
+npm run check   # skill-check, private-check --all, repo-check and npm test
 ```
+
+`npm run check` does not cover three CI jobs:
+
+| CI job | Command | Needs |
+|---|---|---|
+| `secrets` | gitleaks over the full git history | gitleaks, in CI only |
+| `workflows` | zizmor over the workflows | `uvx`, in CI only |
+| `pages` | `node scripts/pdz.mjs page build plans/v0.1.0/plan.md --out .pdz/out/plan.html`, then `page check .pdz/out/plan.html --out .pdz/out/shots` | Chrome or Edge, or `PDZ_CHROME` pointing at a Chromium browser |
+
+CI's `checks` job also parses every script with `node --check`.
 
 ## How it is built
 

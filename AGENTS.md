@@ -8,10 +8,12 @@ This repo is a kit of agent skills (`skills/pdz-*`) and the scripts they call (`
 |---|---|
 | First setup | `npm run setup` (turns on the git hooks) |
 | All tests | `npm test` |
-| Everything CI checks | `npm run check` |
+| Everything CI checks except three jobs | `npm run check`: `skill-check`, `private-check --all`, `repo-check` and `npm test` |
 | List the commands | `node scripts/pdz.mjs --help` |
 | Install the skills on this computer | `node scripts/pdz.mjs install` |
 | Mine your own agent history for repeated flows | `node scripts/pdz.mjs mine mine`, then the `pdz-improving` skill |
+
+CI's `checks` job also runs `node --check` on every script. Three CI jobs are not in `npm run check`: `secrets` (gitleaks over the full git history), `workflows` (zizmor) and `pages` (`page build` then `page check`, which needs Chrome or Edge, or `PDZ_CHROME`).
 
 Node 22 or later. No packages: scripts use Node's built-in modules only (decision 0003).
 
@@ -28,7 +30,7 @@ Node 22 or later. No packages: scripts use Node's built-in modules only (decisio
 | What we build | `docs/specs/` |
 | How and when | `plans/vX.Y.Z/` |
 | How it fits together | `docs/architecture/` |
-| Guides to this repo and its dependencies | `docs/guides/`, made with the first guide |
+| Guides to this repo and its dependencies | none yet: created with the first guide |
 | What each release gave | `docs/releases/` and `CHANGELOG.md` |
 
 ## Rules

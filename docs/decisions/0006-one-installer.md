@@ -26,3 +26,7 @@ Each coding agent has its own plugin format. Most of them also read skills from 
 ## Consequences
 
 Upgrading means running the command again. Another agent gets its own manifest only after someone has installed from it and seen the skills load. We would know the choice is wrong if an agent stops reading `~/.agents/skills`.
+
+## Follow-up
+
+Installs and upgrades pin the latest released tag (`npx -y github:pdz1804/pdz-harness#v0.5.0 install`); `#main` is the explicit opt-in for unreleased changes, as the decision log row of 2026-12-20 records.
