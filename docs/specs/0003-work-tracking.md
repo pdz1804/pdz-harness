@@ -2,15 +2,15 @@
 id: 0003
 title: Work tracked on GitHub, led by one agent, in any coding agent
 status: proposed
-version: 1.4
+version: 1.5
 created: 2026-12-15
-updated: 2026-12-17
-target_release: v0.2.0, v0.3.0 and v0.4.0
+updated: 2026-12-20
+target_release: v0.2.0, v0.3.0, v0.4.0 and v0.5.0
 ---
 
 # Work tracked on GitHub, led by one agent, in any coding agent
 
-There are two tracker modes, set by `tracker` in `.pdz/config.json`: `files` (the default) keeps a task's status in the plan and in git, and `github` keeps it in issues. Stories 1 to 9 and 13 to 17 describe the `github` mode. Stories 10 to 12 describe `files`, and the switch between them.
+There are two tracker modes, set by `tracker` in `.pdz/config.json`: `files` (the default) keeps a task's status in the plan and in git, and `github` keeps it in issues. Stories 1 to 9 and 13 to 17 describe the `github` mode; story 18 states the linked-issue rule for a release preparation pull request in both modes. Stories 10 to 12 describe `files`, and the switch between them.
 
 ## Problem
 
@@ -45,6 +45,7 @@ Specs and plans are files, but the state of the work lives in chat sessions. Whe
 | 15 | trust the sources of the milestone table | an open pull request counts only when its branch is in the same repository. A merged pull request can count once it closes a tracked issue. A verdict requires `reviewer=agent` and comes from an account in `trustedReviewers` or a PR author with `OWNER`, `MEMBER` or `COLLABORATOR` association. Dismissed and pending reviews are ignored. When a task has no issue number in the plan, a marker only counts on an issue assigned to the same release milestone |
 | 16 | know when the page last changed | it says `updated YYYY-MM-DD HH:mm (UTC+hh:mm)` in the zone set by `timezone` in `.pdz/config.json` (an IANA name), labelled UTC when unset; an unknown zone is an error. The description is written only when the table differs, so the time means "last change". A query that returns its limit is an error, never a partial table |
 | 17 | have the page change by itself | in a tracked repo, `status.yml` publishes on relevant issue, pull request, milestone and trusted PR comment events, after successful same-repo `pull_request_review` signal runs, on a half-hour schedule, and on manual dispatch |
+| 18 | prepare a release without a closing issue that the release must wait for | a release preparation pull request meets the linked-issue rule either by being a plan task that closes its task issue or by carrying the `no-issue` label from `pdz track labels`; it never closes the release issue, because a `Part of #N` mention is not a closing reference and `track release --close` closes the release issue after the tag; in `files` mode it has no closing line |
 
 ## Not in scope
 
@@ -59,7 +60,7 @@ Specs and plans are files, but the state of the work lives in chat sessions. Whe
 - In `files` mode `track move` takes a task id (for example `T2`), not an issue number, and refuses `in-progress`, `review` and `blocked`: they are derived and never written. `todo` and `done` are written only in `pdz-planning`'s plan-update pull request (`move ... done` runs there). A task that needs detail or is blocked shows it in a `Note` text on its plan row, written by `pdz-planning`; it is not a state. `Note` is an optional column of the plan table, placed before Status.
 - `track check` compares done-ness only: the plan holds `todo` and `done`, so a derived in-progress or review never disagrees with `todo`. It also lists a worktree whose task already derives as done (a stale worktree).
 - The plan-update pull request's branch is named `plan/<version>` and is made with plain `git switch -c plan/<version>`, not `worktree create`, because worktree names cannot carry dots. It never matches the `task/<id>` rule. In `github` mode the plan sync pull request is the same kind of pull request and also carries `no-issue`.
-- A plan-update pull request is not a task: in `files` mode it has no closing line, and in `github` mode it carries the `no-issue` label.
+- A plan-update pull request is not a task: in `files` mode it has no closing line, and in `github` mode it carries the `no-issue` label. A release preparation pull request follows the same rule: in `github` mode it carries `no-issue` or is itself a plan task that closes its task issue, and it never closes the release issue.
 - A task's branch is any `task/<name>` where `<name>` equals the lowercase task id or starts with `<id>-`, so `t1` never matches `t10`. When two plan ids both match a name (`T1` and `T1-fix` for `task/t1-fix-login`), the longest matching id owns the branch, its pull request and its worktree. Nothing is read from the worktree registry, because `worktree remove` deletes its entry once a task merges. Branches come from `git branch --list "task/*"`, worktrees from `git worktree list`, and pull requests from one query per task, `gh pr list --state merged --search "head:task/<id>" --json number,headRefName,baseRefName --limit 100` (and `--state open` for review), where the search matches loosely so the result is still filtered locally by that rule, which also finds a deleted branch. The query also asks for `mergedAt`. A merged pull request counts as done only when its `baseRefName` is the default branch and it was merged at or after the commit that first added the plan file (`git log --diff-filter=A` on the plan, oldest result), because task ids restart each release and an older `task/t1-...` must not mark this release's T1 done. A shallow clone, a plan with no commit yet, a failed git call or a merged pull request with no merge time gives "unknown", never done. The default branch is read with `gh repo view --json defaultBranchRef`; if that lookup fails the state is "unknown" and `check` and `release` say "cannot verify" (fail closed), never a guess of `main`. If a query returns exactly 100 rows it may be cut short, so the state is "unknown" and `check` and `release` say "cannot verify", as when `gh` is missing. An open follow-up pull request `task/<id>-fix` after the task merged does not change a done task; this is accepted.
 - `track status`, `check` and `move` take `--release vX.Y.Z`, and `release` takes the version as its argument or the same option. Without it the one plan whose front matter says `in-progress` is used; with none or two the command refuses and asks for `--release`.
 - In `files` mode `track move <id> done` is accepted only when the task is derived as done; it refuses a task with no merged pull request into the default branch, and an unknown state.
@@ -86,3 +87,4 @@ Specs and plans are files, but the state of the work lives in chat sessions. Whe
 | 1.2 | 2026-12-16 | `status` counts a merged pull request as done only when its base is the default branch (found with `gh repo view`; a failed lookup is "cannot verify"); one query per task with a 100-row limit, and exactly 100 rows is "cannot verify" |
 | 1.3 | 2026-12-16 | Shipped behaviour written down: the longest plan id owns a branch; a merge counts only at or after the commit that first added the plan, else "unknown"; `mergedAt` is queried; `--release` on `status`, `check`, `move` and `release`; `move done` needs derived done; `sync` keeps done rows and warns on an open issue; story 11 names the stale-worktree and unmerged-done checks |
 | 1.4 | 2026-12-17 | v0.4.0: stories 13 to 17, `track publish` writes a live status table on the milestone page, run by GitHub workflows |
+| 1.5 | 2026-12-20 | v0.5.0: story 18, the release preparation pull request carries `no-issue` or is a plan task |

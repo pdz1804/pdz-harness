@@ -2,10 +2,10 @@
 id: 0001
 title: One harness of coding skills for any repo
 status: proposed
-version: 1.6
+version: 1.7
 created: 2026-12-12
-updated: 2026-12-17
-target_release: v0.1.0, v0.2.0, v0.3.0 and v0.4.0
+updated: 2026-12-20
+target_release: v0.1.0, v0.2.0, v0.3.0, v0.4.0 and v0.5.0
 ---
 
 # One harness of coding skills for any repo
@@ -34,6 +34,12 @@ One developer, or a small team, who works with Claude Code and Codex in many rep
 | 10 | turn my repeated flows into reviewed skills | `pdz-improving` mines my own history and installs only what I approved (spec 0004, stories 7 to 14) |
 | 11 | have a release show itself on GitHub | at release, `pdz-shipping` updates the repository description and topics from the release notes with `gh repo edit` |
 | 12 | get a short status while agents or CI run, without asking | from the first hand-out until the work ends or stops on a blocker, a status arrives every 2 to 5 minutes (default 5; I may set a value in that range). The session I read reports it, using a timer the host offers (loop or cron); with no timer it says so once, then reports at every step it regains control. A change gives one small table (merged, in review, not started, release, blockers or red CI), no change gives one line. It is read from live state (git, pull requests, issues, CI), never from a worker's claim. A status check edits, merges and messages nothing. The timer is removed with the final report |
+| 13 | trust that bot-authored commits do not block private-check in a clone | `private-check --history` exempts only a `Signed-off-by:` or `Co-authored-by:` trailer whose name ends `[bot]` and whose address is GitHub's own support address or a GitHub noreply address, on any ref; the same trailer without `[bot]`, with another address, or a bot with a real person's address still blocks; the filter runs before masking; every history finding names its commit |
+| 14 | check my private words on everything already published | `private-check --published [--repo owner/name]` runs locally only and refuses when `CI` or `GITHUB_ACTIONS` is set. It clones the public repo as a mirror into a temp folder outside the repo and reads issues, pull request titles and bodies, issue and review comments, release bodies, the repository description and old commits with the owner's words. A match in any of them blocks and clean data passes; output is masked; the words are never read from a repo file; a failed API page or git call is an error, never clean |
+| 15 | read nits without another review round | a nit goes to the review summary under a `### Nits` heading and never becomes a thread; the count line is unchanged; a review of only nits has no inline comments and is valid; a should-fix on a changed line is still an inline thread; the merge gate's unresolved-thread rule is unchanged and never guesses severity from thread text |
+| 16 | publish a release body that has no front matter and no broken relative links | `pdz release-notes vX.Y.Z [--repo owner/name]` prints the release notes body with YAML front matter removed and a body without front matter unchanged. Every repo-relative Markdown link and reference definition, image links included, becomes `https://github.com/<owner>/<repo>/blob/<tag>/<path>` at the tag; `#anchor`, `https://` and `mailto:` links stay untouched; code fences stay untouched; a path that leaves the repo is refused; a missing notes file errors |
+| 17 | run the merge gate outside the repo against trusted config | with `--repo owner/name` from a folder that is not a git repo, the gate reads `.pdz/config.json` from the pull request's base branch through the GitHub contents API, never from the head or the current folder; a missing config blocks and an invalid tracker value in the fetched config still blocks; without `--repo` the local read stays. A `gh` call that runs past its per-call timeout ends with a named error instead of hanging |
+| 18 | trust that a required job which ran nothing cannot pass | a required GitHub Actions job that has a skipped step and no completed real step outside the boilerplate (setup, checkout and post steps) blocks and names the skipped steps; a matrix job with some skipped steps and at least one real step passes; a job with all real steps passes; the config escape hatch `stepsMayAllSkip` passes; a check that is not GitHub Actions is ignored; a failed steps call blocks with a next step; the jobs of one run are read in one call |
 
 ## Not in scope
 
@@ -83,6 +89,18 @@ Each action has one owner. Every other skill hands over. `skill-check` enforces 
 | Merge, tag, publish a release, undo a release | `pdz-shipping` |
 | Publish a page for reading | the shared publishing step, called by the skill that owns the content |
 
+## Merge gate rules
+
+`merge-gate --pr <n> [--repo owner/name]` is ready only when every rule below holds; it is blocked when one fails, and unfinished while a check or a bot answer is still pending. When it cannot tell, it answers unfinished, never ready.
+
+- The pull request is open, not a draft, has no merge conflicts, and is not behind its base branch.
+- In `github` mode it closes a linked issue or carries the `no-issue` label; a mention that is not a closing reference does not count.
+- Every check named in `requiredChecks` exists. A required check that has not started is unfinished up to 10 minutes after the head commit, then blocks. A check that is still running is unfinished. Success and neutral pass; a skipped check blocks unless the job is listed in `skippable`; any other result blocks.
+- Every GitHub Actions job log is readable. A log shorter than 20 lines is too short to trust and blocks. A log line with an error, warning, traceback, internal error or flaky count blocks unless it carries the expected-line phrase or matches a live `knownLogLines` entry; an expired entry blocks. A non-notice annotation counts the same way.
+- Every review thread is resolved, outdated or not, and more than 100 threads blocks. A reviewer's latest state `CHANGES_REQUESTED` blocks; when `humanApproval` is set, an approval from a non-bot person other than the author is also required.
+- An agent verdict is pinned to the head commit: it must come from the author or a trusted reviewer, say `reviewer=agent`, name the exact head commit, and be `ready`. A verdict for an older commit, or a `must-fix` or `cannot-verify` verdict, blocks; no valid verdict blocks. When a review bot is configured, it must be asked after the head commit and answer after that with a bot verdict for the same head commit; a silent bot is unfinished for 30 minutes and then blocks.
+- Ready prints the merge command with `--match-head-commit <head sha>` only. The skipped-step rule of story 18 joins the check rules in the same release.
+
 ## Changes
 
 | Version | Date | Change |
@@ -94,3 +112,4 @@ Each action has one owner. Every other skill hands over. `skill-check` enforces 
 | 1.4 | 2026-12-16 | v0.3.0: story 11, `pdz-shipping` updates the repository description and topics at release |
 | 1.5 | 2026-12-16 | v0.3.0: the `pdz-ticketing` row names both tracker modes |
 | 1.6 | 2026-12-17 | v0.4.0: story 12, the status cadence in chat while work runs |
+| 1.7 | 2026-12-20 | v0.5.0: stories 13 to 18 (private-check bot trailers and `--published`, nits in the review summary, `release-notes`, `--repo` config from the base branch and the call timeout, skipped-step rule); merge gate rules written down |
