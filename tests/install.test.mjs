@@ -294,6 +294,74 @@ test("run from an npx cache, the files are copied to the pdz home, and a refused
   }
 });
 
+test("an upgrade removes a skill and agents the repo no longer ships", () => {
+  const s = setup();
+  try {
+    mkdirSync(join(s.repo, "agents"));
+    writeFileSync(join(s.repo, "agents", "pdz-x.md"), "---\nname: pdz-x\ndescription: x\n---\nbody\n");
+    const opts = { ...s.opts, claudeAgentsDir: join(s.base, "ca"), codexAgentsDir: join(s.base, "xa") };
+    assert.equal(install(opts).code, 0);
+    rmSync(join(s.repo, "skills", "pdz-b"), { recursive: true, force: true });
+    rmSync(join(s.repo, "agents", "pdz-x.md"));
+    const upgraded = install(opts);
+    assert.equal(upgraded.code, 0);
+    const out = upgraded.result.lines.join("\n");
+    assert.match(out, /remove .*pdz-b/);
+    assert.match(out, /remove .*pdz-x/);
+    for (const dir of [opts.claudeDir, opts.codexDir]) assert.ok(!existsSync(join(dir, "pdz-b")));
+    assert.ok(!existsSync(join(opts.claudeAgentsDir, "pdz-x.md")));
+    assert.ok(!existsSync(join(opts.codexAgentsDir, "pdz-x.toml")));
+    const m = manifest(s.home);
+    assert.equal(m.items.length, 3);
+    assert.ok(!m.items.some((i) => /pdz-b|pdz-x/.test(i.path)));
+    const st = status(opts);
+    assert.equal(st.code, 0);
+    assert.ok(!/pdz-b|pdz-x/.test(st.result.lines.join("\n")));
+  } finally {
+    s.done();
+  }
+});
+
+test("an upgrade in copy mode removes what the repo dropped", () => {
+  const s = setup();
+  try {
+    mkdirSync(join(s.repo, "agents"));
+    writeFileSync(join(s.repo, "agents", "pdz-x.md"), "---\nname: pdz-x\ndescription: x\n---\nbody\n");
+    const opts = { ...s.opts, copy: true, claudeAgentsDir: join(s.base, "ca"), codexAgentsDir: join(s.base, "xa") };
+    assert.equal(install(opts).code, 0);
+    rmSync(join(s.repo, "skills", "pdz-b"), { recursive: true, force: true });
+    rmSync(join(s.repo, "agents", "pdz-x.md"));
+    assert.equal(install(opts).code, 0);
+    for (const dir of [opts.claudeDir, opts.codexDir]) assert.ok(!existsSync(join(dir, "pdz-b")));
+    assert.ok(!existsSync(join(opts.claudeAgentsDir, "pdz-x.md")));
+    assert.ok(!existsSync(join(opts.codexAgentsDir, "pdz-x.toml")));
+    assert.ok(!manifest(s.home).items.some((i) => /pdz-b|pdz-x/.test(i.path)));
+    const st = status(opts);
+    assert.equal(st.code, 0);
+    assert.ok(!/pdz-b|pdz-x/.test(st.result.lines.join("\n")));
+  } finally {
+    s.done();
+  }
+});
+
+test("a dropped item changed by hand is refused and stays on disk", () => {
+  const s = setup();
+  try {
+    const opts = { ...s.opts, copy: true };
+    assert.equal(install(opts).code, 0);
+    const dest = join(opts.claudeDir, "pdz-b");
+    writeFileSync(join(dest, "SKILL.md"), "edited by hand\n");
+    rmSync(join(s.repo, "skills", "pdz-b"), { recursive: true, force: true });
+    const refused = install(opts);
+    assert.equal(refused.code, 1);
+    assert.match(refused.result.reasons.join("\n"), /changed by hand/);
+    assert.equal(readFileSync(join(dest, "SKILL.md"), "utf8"), "edited by hand\n");
+    assert.ok(manifest(s.home).items.some((i) => i.path === dest));
+  } finally {
+    s.done();
+  }
+});
+
 test("a source folder pdz did not make is neither overwritten nor removed", () => {
   const s = setup();
   try {

@@ -145,7 +145,9 @@ export function planInstall(opts) {
   const owned = new Map((manifest?.items ?? []).map((i) => [i.path, i]));
   const actions = [];
   const refusals = [];
-  for (const want of wanted(opts)) {
+  const wants = wanted(opts);
+  const wantPaths = new Set(wants.map((w) => w.path));
+  for (const want of wants) {
     const exists = tryLstat(want.path);
     if (!exists) {
       actions.push({ op: "create", ...want });
@@ -158,6 +160,12 @@ export function planInstall(opts) {
       if (why) refusals.push(why);
       else actions.push({ op: "replace", old: mine, ...want });
     }
+  }
+  for (const item of manifest?.items ?? []) {
+    if (wantPaths.has(item.path)) continue;
+    const why = whyNotOurs(item);
+    if (why) refusals.push(why);
+    else actions.push({ op: "remove", kind: item.kind, path: item.path, old: item });
   }
   return { actions, refusals, manifest };
 }
@@ -189,12 +197,17 @@ export function install(given) {
   if (first.length) return { code: EXIT.BLOCKED, result: { status: "blocked", title: "nothing was changed", reasons: first } };
   const opts = !given.dryRun && fromCache(given.repo) ? { ...given, repo: vendor(given.repo, given.home) } : given;
   const { actions, manifest } = planInstall(opts);
-  const lines = actions.map((a) => `${a.op} ${a.kind} ${a.path} -> ${a.target}`);
+  const lines = actions.map((a) => (a.op === "remove" ? `remove ${a.kind} ${a.path}` : `${a.op} ${a.kind} ${a.path} -> ${a.target}`));
   if (opts.dryRun) return { code: EXIT.OK, result: { status: "ok", title: "dry run, nothing was changed", lines } };
 
   mkdirSync(opts.home, { recursive: true });
   const placed = new Map((manifest?.items ?? []).map((i) => [i.path, i]));
   for (const a of actions) {
+    if (a.op === "remove") {
+      if (tryLstat(a.path)) drop(a.old);
+      placed.delete(a.path);
+      continue;
+    }
     if (a.op === "replace") drop(a.old);
     placed.set(a.path, place(a));
   }
