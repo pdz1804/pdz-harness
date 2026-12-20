@@ -247,6 +247,26 @@ export function parseJsonStream(text) {
 
 const pages = (gh, path) => parseJsonStream(gh.text(["api", "--paginate", path])).flatMap((p) => (Array.isArray(p) ? p : [p]));
 
+// With --repo the gate cannot trust the working folder: a pull request could edit its own gate
+// config, so the config comes from the base branch on GitHub, never from the head or a local clone.
+export function fetchBaseConfig({ gh, number, repo }) {
+  const pr = gh.json(["pr", "view", String(number), "--json", "baseRefName", "--repo", repo]);
+  const ref = encodeURIComponent(pr.baseRefName);
+  let file;
+  try {
+    file = gh.json(["api", `repos/${repo}/contents/.pdz/config.json?ref=${ref}`]);
+  } catch (e) {
+    if (/HTTP 404|\bNot Found\b/.test(e.message)) return null;
+    throw e;
+  }
+  if (!file || typeof file.content !== "string") return null;
+  try {
+    return JSON.parse(Buffer.from(file.content, "base64").toString("utf8"));
+  } catch {
+    throw new Error(`.pdz/config.json on ${pr.baseRefName} (${repo}) is not valid JSON`);
+  }
+}
+
 // Fills evaluate()'s inputs from GitHub. A log that cannot be read is kept as {error}, so evaluate can say what to do.
 export function gather({ gh, number, repo, config }) {
   const flag = repo ? ["--repo", repo] : [];
@@ -314,7 +334,7 @@ export async function main(argv, deps = {}) {
   const gh = deps.gh ?? makeGh();
   const nowFn = deps.now ?? Date.now;
   const nap = deps.sleep ?? sleep;
-  const config = repoConfig(repoRoot());
+  const config = values.repo ? fetchBaseConfig({ gh, number: values.pr, repo: values.repo }) : repoConfig(repoRoot());
   const settings = userSettings();
   const started = nowFn();
 

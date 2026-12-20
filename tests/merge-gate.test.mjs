@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { makeGh } from "../scripts/lib/cli.mjs";
+import { CommandTimeoutError, makeGh, run as runCommand } from "../scripts/lib/cli.mjs";
 import { check, evaluate, gather, main, parseJsonStream } from "../scripts/merge-gate.mjs";
 import { lastVerdict } from "../scripts/lib/verdict.mjs";
 
@@ -357,6 +357,7 @@ function fakeGh(overrides = {}) {
     const key = args[0] === "api" && args[1] === "graphql" ? "api graphql" : args.join(" ");
     if (!(key in table)) return { code: 1, out: "", err: `no answer for: ${key}` };
     const v = typeof table[key] === "function" ? table[key]() : table[key];
+    if (v instanceof CommandTimeoutError) throw v;
     if (v instanceof Error) return { code: 1, out: "", err: v.message };
     return { code: 0, out: v, err: "" };
   };
@@ -413,6 +414,27 @@ async function inTempRepo(config, fn) {
   }
 }
 const spawnGitInit = (cwd) => spawnSync("git", ["init", "-q"], { cwd, shell: false }).status;
+
+// A folder with no git repo above it, to prove --repo needs no clone.
+async function inTempFolder(fn) {
+  const dir = mkdtempSync(join(tmpdir(), "pdz-gate-"));
+  const prevCwd = process.cwd();
+  const prevHome = process.env.PDZ_HOME;
+  try {
+    const home = join(dir, "home");
+    mkdirSync(home);
+    process.env.PDZ_HOME = home;
+    const cwd = join(dir, "plain");
+    mkdirSync(cwd);
+    process.chdir(cwd);
+    return await fn();
+  } finally {
+    process.chdir(prevCwd);
+    if (prevHome === undefined) delete process.env.PDZ_HOME;
+    else process.env.PDZ_HOME = prevHome;
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
 
 async function capture(fn) {
   const write = process.stdout.write.bind(process.stdout);
@@ -504,6 +526,74 @@ test("main: a bad tracker setting exits 1 even when everything else is ready", a
     assert.equal(r.code, 1);
     assert.match(r.out, /must be exactly/);
   });
+});
+
+const REPO_PR_VIEW = "pr view 7 --json number,state,isDraft,headRefOid,baseRefName,baseRefOid,mergeable,author,url,labels,closingIssuesReferences --repo owner/repo";
+const BASE_REF_VIEW = "pr view 7 --json baseRefName --repo owner/repo";
+const configCall = (ref = "main") => `api repos/owner/repo/contents/.pdz/config.json?ref=${ref}`;
+const contents = (config) => JSON.stringify({ type: "file", encoding: "base64", content: Buffer.from(JSON.stringify(config)).toString("base64") });
+const baseRepoGh = (configResponse) =>
+  fakeGh({
+    [REPO_PR_VIEW]: JSON.stringify(good().pr),
+    [BASE_REF_VIEW]: JSON.stringify({ baseRefName: "main" }),
+    [configCall("main")]: configResponse instanceof Error || typeof configResponse === "string" ? configResponse : JSON.stringify(configResponse),
+  });
+
+test("main: --repo outside a git repo reads the config from the base branch on GitHub", async () => {
+  await inTempFolder(async () => {
+    const { gh, calls } = baseRepoGh(contents(good().config));
+    const r = await capture(() => main(["--pr", "7", "--repo", "owner/repo"], { gh, now: () => NOW }));
+    assert.equal(r.code, 0, r.out);
+    assert.match(r.out, new RegExp(`gh pr merge 7 --squash --match-head-commit ${SHA}`));
+    assert.ok(calls.includes(configCall("main")));
+    assert.ok(!calls.some((c) => c.includes("contents") && c.includes(SHA)), "the pull request head must never supply the config");
+  });
+});
+
+test("main: --repo with no config on the base branch blocks with the no-config message", async () => {
+  await inTempFolder(async () => {
+    const { gh } = baseRepoGh(new Error(`gh api ${configCall("main")} failed: gh: Not Found (HTTP 404)`));
+    const r = await capture(() => main(["--pr", "7", "--repo", "owner/repo", "--json"], { gh, now: () => NOW }));
+    assert.equal(r.code, 1);
+    assert.match(r.out, /run pdz-setup/);
+  });
+});
+
+test("main: --repo never falls back to a local config when the base branch has none", async () => {
+  await inTempRepo(good().config, async () => {
+    const { gh, calls } = baseRepoGh(new Error(`gh api ${configCall("main")} failed: gh: Not Found (HTTP 404)`));
+    const r = await capture(() => main(["--pr", "7", "--repo", "owner/repo", "--json"], { gh, now: () => NOW }));
+    assert.equal(r.code, 1);
+    assert.match(r.out, /run pdz-setup/);
+    assert.ok(calls.includes(configCall("main")));
+  });
+});
+
+test("main: --repo with a bad tracker setting on the base branch blocks", async () => {
+  await inTempFolder(async () => {
+    const { gh } = baseRepoGh(contents({ ...good().config, tracker: "Github" }));
+    const r = await capture(() => main(["--pr", "7", "--repo", "owner/repo", "--json"], { gh, now: () => NOW }));
+    assert.equal(r.code, 1);
+    assert.match(r.out, /must be exactly/);
+  });
+});
+
+test("main: --repo ends with a named timeout error when a gh call hangs", async () => {
+  await inTempFolder(async () => {
+    const hung = new CommandTimeoutError("gh", ["api", configCall("main")], 120_000);
+    const { gh } = baseRepoGh(hung);
+    await assert.rejects(
+      () => capture(() => main(["--pr", "7", "--repo", "owner/repo"], { gh, now: () => NOW })),
+      (e) => e instanceof CommandTimeoutError && e.name === "CommandTimeoutError" && /did not return within/.test(e.message),
+    );
+  });
+});
+
+test("a command that outlives its timeout throws a named error", () => {
+  assert.throws(
+    () => runCommand(process.execPath, ["-e", "setTimeout(() => {}, 10_000)"], { timeout: 200 }),
+    (e) => e instanceof CommandTimeoutError && e.name === "CommandTimeoutError" && /did not return within/.test(e.message),
+  );
 });
 
 test("the verdict marker reader takes the last whole line and needs a full sha", () => {
