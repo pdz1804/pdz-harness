@@ -55,6 +55,7 @@ One workflow holds every job, so the gate can wait for all of them.
 
 - The branch rule requires only `gate`.
 - Keep `needs` equal to every other job. A job missing from `needs` can fail without blocking anything.
+- A required job that has a skipped step and no successful real step outside setup, checkout, install, post and complete steps blocks the merge gate, which names the skipped steps. A matrix job passes when one real step succeeded on another axis. When a job is meant to skip all its work, list its job name in `stepsMayAllSkip` in `.pdz/config.json`.
 
 ## Tests by language
 
