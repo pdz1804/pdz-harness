@@ -2,6 +2,22 @@
 
 Every release has its notes in `docs/releases/`. This file lists them, newest first. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## 0.6.0 - 2026-12-21
+
+This entry includes the v0.5.1 milestone fixes; the two milestones shipped together as v0.6.0.
+
+- New: `pdz approvals add|list|check` records and checks owner standing approvals for `release` and `login` steps in `standingApprovals` under `~/.pdz/settings.json`, using the `ownerLogin` setting and only written from an owner terminal.
+- New: `carryVerdictOverBaseMerge` (off by default) lets `merge-gate` carry a `ready` agent verdict over a clean merge of the base branch when the patch against base is unchanged and the required checks pass on the new head. File mode changes are not checked.
+- New: `merge-gate` prints per-step progress lines and accepts `--no-logs` to skip the CI-log read; `botReview` in config or settings accepts `"on"` or `"off"` and `"off"` drops the bot-review reason with `bot review off by config`.
+- New: in `github` mode, `merge-gate` accepts `Refs` and `Part of` as a linked issue for split tasks, and `track` counts them as an open pull request while only a closing keyword closes the issue.
+- New: `pdz post-comment` refuses control characters and a tab after a letter, posts a file, and re-reads the comment byte for byte; `post-review` runs the same text check; the skills share the file-based posting rule.
+- New: `pdz-cooking` adds small-context worker guidance and a headless runner recipe, `pdz-setup` offers a fast changed-file pre-push tier, and `pdz-leading` serializes pushes through one lead push queue per machine; there is no `pdz push-queue` command.
+- Fix: `install` removes manifest-owned skills and agents the repo no longer ships, refusing anything changed by hand.
+- Fix: `track` scopes derived review state to this repository, refuses truncated merged and open pull request lists, and in `files` mode searches once per state instead of twice per task.
+- Fix: `private-check` reports oversized and NUL-byte files as skipped in output and `--json`; one strict paginated JSON parser is shared by `merge-gate`, `post-review`, `track` and `private-check --published`.
+- Fix: `worktree remove` keeps the registry entry when branch deletion fails, and `worktree create` names a missing `origin` and offers `worktree create --no-fetch`.
+- Fix: `repo-check` falls back to `isPrivate` on older `gh` and reports unreadable READMEs as a FAIL row; malformed `knownLogLines` entries name the bad key; docs and tests list the extra CI jobs and keep the status workflows identical to their assets. See [the notes](docs/releases/v0.6.0.md).
+
 ## 0.5.0 - 2026-12-20
 
 - New: `pdz private-check --published [--repo owner/name]` runs locally, refuses in CI, and checks the repository description, issues, pull requests, comments, reviews, releases and old commits with the owner's private words. See [the notes](docs/releases/v0.5.0.md).
