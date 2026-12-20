@@ -27,9 +27,11 @@ release: v1.2.0
 // Answers like gh, from a small in-memory repo, and records every write.
 function fake({ issues = [], milestones = [], prs = [] } = {}) {
   const writes = [];
+  const calls = [];
   let next = 100;
   const flag = (args, name) => args[args.indexOf(name) + 1];
   const text = (args) => {
+    calls.push(args);
     const line = args.join(" ");
     if (line.startsWith("repo view")) return "o/r\n";
     writes.push(args);
@@ -42,6 +44,7 @@ function fake({ issues = [], milestones = [], prs = [] } = {}) {
     return "";
   };
   const json = (args) => {
+    calls.push(args);
     const line = args.join(" ");
     if (line.includes("milestones?")) return milestones;
     if (line.startsWith("issue view")) return issues.find((i) => i.number === Number(args[2]));
@@ -50,9 +53,10 @@ function fake({ issues = [], milestones = [], prs = [] } = {}) {
     if (line.includes("/sub_issues")) return issues.filter((i) => i.linked);
     throw new Error(`unexpected: ${line}`);
   };
-  return { text, json, writes, issues, milestones };
+  return { text, json, writes, calls, issues, milestones };
 }
 const writesOf = (gh, start) => gh.writes.filter((a) => a.join(" ").startsWith(start));
+const bodyAsked = (call) => (call[call.indexOf("--json") + 1] ?? "").split(",").includes("body");
 
 test("parsePlan orders blockers first and refuses bad tables", () => {
   assert.deepEqual(parsePlan(PLAN).tasks.map((t) => t.id), ["2", "1"]);
@@ -182,6 +186,18 @@ test("status counts Refs and Part of links for review but only a closing referen
   assert.deepEqual(status({ gh, release: "v1.2.0" }).tasks.map((r) => [r.number, r.state, r.pr]), [[6, "review", 50]]);
 });
 
+test("status and check ask for the pull request body", () => {
+  const gh = fake({
+    issues: [task(6, { createdAt: "2026-01-01T00:00:00Z" })],
+    prs: [{ number: 50, isCrossRepository: false, closingIssuesReferences: [], body: "Refs #6" }],
+  });
+  status({ gh, release: "v1.2.0" });
+  check({ gh });
+  const lists = gh.calls.filter((a) => a[0] === "pr" && a[1] === "list");
+  assert.equal(lists.length, 2, JSON.stringify(lists));
+  for (const a of lists) assert.ok(bodyAsked(a), a.join(" "));
+});
+
 test("status follows GH_REPO for review state instead of the checkout's repository", async () => {
   const calls = [];
   const here = { name: "r", owner: { login: "o" } };
@@ -271,6 +287,33 @@ test("the board never rewrites the columns of a board that exists", () => {
   assert.equal(board({ gh }).status, "blocked");
   assert.equal(writes.length, 0);
   assert.equal(COLUMNS.length, 5);
+});
+
+test("the board derives a review column from a Refs link and asks for the pull request body", () => {
+  const calls = [];
+  const edits = [];
+  const gh = {
+    text: (a) => {
+      calls.push(a);
+      if (a[0] === "repo") return "o/r\n";
+      if (a[0] === "project" && a[1] === "item-edit") edits.push(a);
+      return "";
+    },
+    json: (a) => {
+      calls.push(a);
+      if (a[0] === "project" && a[1] === "list") return { projects: [{ number: 1, title: "r delivery", id: "P" }] };
+      if (a[1] === "field-list") return { fields: [{ name: "Status", id: "F", options: COLUMNS.map((c) => ({ name: c.name, id: c.name })) }] };
+      if (a[1] === "item-list") return { items: [{ id: "I", status: "Todo", content: { number: 6, repository: "o/r" } }] };
+      if (a[0] === "issue" && a[1] === "list") return [task(6)];
+      if (a[0] === "pr" && a[1] === "list") return [{ number: 50, isCrossRepository: false, closingIssuesReferences: [], body: "Refs #6" }];
+      throw new Error(`unexpected: ${a.join(" ")}`);
+    },
+    graphql: () => assert.fail("no graphql expected"),
+  };
+  assert.equal(board({ gh }).status, "ok");
+  assert.ok(edits.some((a) => a.includes("In Review")), JSON.stringify(edits));
+  const list = calls.find((a) => a[0] === "pr" && a[1] === "list");
+  assert.ok(list && bodyAsked(list), JSON.stringify(calls));
 });
 
 test("a task that lost its parent is linked again, not created again", () => {
@@ -1004,6 +1047,8 @@ test("publish counts a Refs link for the review state and keeps a fork out", asy
     const gh = pageGh({ prs: [ghPr(33, 11, { closingIssuesReferences: [], body: "Refs #11" })] });
     await published(root, gh);
     assert.match(gh.milestones[0].description, /\| #11 \| #33 \| waiting for review \|/);
+    const list = gh.calls.find((a) => a[0] === "pr" && a[1] === "list");
+    assert.ok(list && bodyAsked(list), JSON.stringify(gh.calls));
     const fork = pageGh({ prs: [ghPr(34, 11, { isCrossRepository: true, closingIssuesReferences: [], body: "Refs #11" })] });
     await published(root, fork);
     assert.match(fork.milestones[0].description, /\| #11 \| - \| ready \|/);
