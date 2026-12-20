@@ -1,4 +1,5 @@
 import { parseArgs } from "node:util";
+import { carryEnabled, judgeCarry } from "./lib/carry.mjs";
 import { EXIT, makeGh, print, runMain } from "./lib/cli.mjs";
 import { parseJsonStream } from "./lib/json-stream.mjs";
 import { repoConfig, repoRoot, trackerOf, userSettings } from "./lib/settings.mjs";
@@ -78,7 +79,7 @@ function botReviewMode(config, settings) {
 }
 
 // Pure: every input is already fetched, so tests need no network.
-export function evaluate({ pr, compare, checks = [], logs = {}, annotations = {}, steps = {}, threads = [], threadsTruncated = false, reviews = [], comments = [], headDate, config, settings = {}, now, noLogs = false }) {
+export function evaluate({ pr, compare, carry = null, checks = [], logs = {}, annotations = {}, steps = {}, threads = [], threadsTruncated = false, reviews = [], comments = [], headDate, config, settings = {}, now, noLogs = false }) {
   if (!config) return { status: "blocked", reasons: ["no .pdz/config.json: run pdz-setup"], sha: pr?.headRefOid ?? null };
 
   let tracker;
@@ -110,6 +111,12 @@ export function evaluate({ pr, compare, checks = [], logs = {}, annotations = {}
   const bot = settings.reviewBot ?? null;
   const botLogin = bot?.login ?? null;
   const isBot = (login) => same(login, botLogin);
+  let carryOn = false;
+  try {
+    carryOn = carryEnabled(config);
+  } catch (e) {
+    block(e.message);
+  }
 
   // 1. The pull request itself
   if (pr.state !== "OPEN") block(`pull request is ${String(pr.state).toLowerCase()}, not open`);
@@ -234,11 +241,38 @@ export function evaluate({ pr, compare, checks = [], logs = {}, annotations = {}
     else if (found.reviewer !== "agent") ignored.push(`ignored a verdict from ${i.author}: it does not say reviewer=agent`);
     else valid.push({ ...i, found });
   }
+  const olderBlock = (who, found) => block(`${who} verdict is for an older commit ${found.sha.slice(0, 7)}: ask for a new one on ${sha.slice(0, 7)}`);
+  const checkPasses = (run) => run.status === "completed" && (run.conclusion === "success" || run.conclusion === "neutral" || (run.conclusion === "skipped" && !!skippable[run.name]));
+  const missingRequired = required.filter((name) => !runs.some((run) => run.name === name));
+  const checksPending = runs.some((run) => run.status !== "completed") || missingRequired.some((name) => nowMs - headMs < MISSING_CHECK_MINUTES * MIN);
+  // A pending check leaves the result unfinished so --wait can poll; only a settled failure or a missing check refuses the carry.
+  const checksRefuse = required.length === 0 || missingRequired.some((name) => nowMs - headMs >= MISSING_CHECK_MINUTES * MIN) || runs.some((run) => run.status === "completed" && !checkPasses(run));
+  let carried = null;
+  const judgeAgent = (found, where) => {
+    if (found.sha === sha) return judge("agent", found, where);
+    if (!carryOn) return judge("agent", found, where);
+    const result = judgeCarry({
+      headSha: sha,
+      baseRefName: pr.baseRefName,
+      verdict: found,
+      checksRefuse,
+      compareJtoH: carry?.ahead,
+      compareBaseToH: compare,
+      compareBaseToJ: carry?.baseToVerdict,
+      parentCompares: carry?.parents ?? {},
+    });
+    if (!result.ok) {
+      olderBlock("agent", found);
+      block(result.reason);
+      return;
+    }
+    if (!checksPending) carried = `verdict carried from ${found.sha} over ${result.merges} base merge${result.merges === 1 ? "" : "s"}`;
+  };
   const agent = valid.sort((a, b) => b.at - a.at)[0];
   if (!agent) {
     block("no agent verdict: run the review and post its pdz-verdict line (with reviewer=agent) from the author's account or a trusted reviewer");
     for (const m of new Set(ignored)) block(m);
-  } else judge("agent", agent.found, agent.url);
+  } else judgeAgent(agent.found, agent.url);
 
   if (config.reviewBot && !botOff) {
     if (!bot?.trigger || !bot?.login) {
@@ -271,7 +305,7 @@ export function evaluate({ pr, compare, checks = [], logs = {}, annotations = {}
 
   const status = blocked.length ? "blocked" : waiting.length ? "unfinished" : "ready";
   const notes = botOff ? ["bot review off by config"] : [];
-  return { status, reasons: [...blocked, ...waiting], blocked, unfinished: waiting, sha, notes };
+  return { status, reasons: [...blocked, ...waiting], blocked, unfinished: waiting, sha, notes, ...(carried ? { carried } : {}) };
 }
 
 const pages = (gh, path) => parseJsonStream(gh.text(["api", "--paginate", path])).flatMap((p) => (Array.isArray(p) ? p : [p]));
@@ -297,7 +331,7 @@ export function fetchBaseConfig({ gh, number, repo }) {
 }
 
 // Fills evaluate()'s inputs from GitHub. A log that cannot be read is kept as {error}, so evaluate can say what to do.
-export function gather({ gh, number, repo, config, noLogs = false, progress = () => {} }) {
+export function gather({ gh, number, repo, config, settings = {}, noLogs = false, progress = () => {} }) {
   const flag = repo ? ["--repo", repo] : [];
   const pr = gh.json(["pr", "view", String(number), "--json", PR_FIELDS, ...flag]);
   const slug = repo ?? gh.text(["repo", "view", "--json", "nameWithOwner", "-q", ".nameWithOwner"]).trim();
@@ -358,12 +392,49 @@ export function gather({ gh, number, repo, config, noLogs = false, progress = ()
   const reviews = pages(gh, `${api}/pulls/${number}/reviews?per_page=100`);
   const comments = pages(gh, `${api}/issues/${number}/comments?per_page=100`);
 
-  return { pr, compare, headDate, checks, logs, annotations, steps, threads, threadsTruncated: !!rt.pageInfo?.hasNextPage, reviews, comments };
+  let carry;
+  if (config.carryVerdictOverBaseMerge === true) {
+    const trusted = [pr.author?.login, ...(config.trustedReviewers ?? []), ...(settings.trustedReviewers ?? [])].filter(Boolean);
+    const botLogin = settings.reviewBot?.login ?? null;
+    const items = [
+      ...comments.map((c) => ({ author: c.user?.login, body: c.body ?? "", at: ms(c.created_at) })),
+      ...reviews.map((r) => ({ author: r.user?.login, body: r.body ?? "", at: ms(r.submitted_at) })),
+    ];
+    const candidate = items
+      .map((i) => ({ ...i, found: lastVerdict(i.body) }))
+      .filter((i) => i.found && !same(i.author, botLogin) && trusted.some((t) => same(t, i.author)) && i.found.reviewer === "agent")
+      .sort((a, b) => b.at - a.at)[0];
+    if (candidate && candidate.found.sha !== String(sha).toLowerCase()) {
+      const safeCompare = (range) => {
+        try {
+          return gh.json(["api", `${api}/compare/${range}`]);
+        } catch (e) {
+          return { error: e.message };
+        }
+      };
+      const base = pr.baseRefName;
+      const ahead = safeCompare(`${candidate.found.sha}...${sha}`);
+      const baseToVerdict = safeCompare(`${base}...${candidate.found.sha}`);
+      const parents = {};
+      const verdictCommits = Array.isArray(baseToVerdict?.commits) ? baseToVerdict.commits : [];
+      const judged = new Set(verdictCommits.map((c) => String(c?.sha).toLowerCase()));
+      for (const commit of Array.isArray(compare?.commits) ? compare.commits : []) {
+        if (judged.has(String(commit?.sha).toLowerCase())) continue;
+        for (const parent of (Array.isArray(commit?.parents) ? commit.parents : []).slice(1)) {
+          const p = String(parent?.sha ?? parent ?? "").toLowerCase();
+          if (p && !(p in parents)) parents[p] = safeCompare(`${base}...${p}`);
+        }
+      }
+      carry = { ahead, baseToVerdict, parents };
+    }
+  }
+
+  return { pr, compare, headDate, checks, logs, annotations, steps, threads, threadsTruncated: !!rt.pageInfo?.hasNextPage, reviews, comments, ...(carry ? { carry } : {}) };
 }
 
 export function check({ gh, number, repo, config, settings, now = Date.now(), noLogs = false, progress = () => {} }) {
   if (!config) return evaluate({ pr: null, config: null });
-  return evaluate({ ...gather({ gh, number, repo, config, noLogs, progress }), config, settings, now, noLogs });
+  return evaluate({ ...gather({ gh, number, repo, config, settings, noLogs, progress }), config, settings, now, noLogs });
 }
 
 const sleep = (t) => new Promise((r) => setTimeout(r, t));
@@ -412,9 +483,10 @@ export async function main(argv, deps = {}) {
     {
       status: result.status,
       title: titles[result.status],
-      lines: [...(result.sha ? [`head ${result.sha}`] : []), ...(merge ? [`run: ${merge}`] : []), ...(result.notes ?? [])],
+      lines: [...(result.sha ? [`head ${result.sha}`] : []), ...(result.carried ? [result.carried] : []), ...(merge ? [`run: ${merge}`] : []), ...(result.notes ?? [])],
       reasons: result.reasons,
       sha: result.sha,
+      ...(result.carried ? { carried: result.carried } : {}),
       ...(merge ? { merge } : {}),
       ...(result.notes?.length ? { notes: result.notes } : {}),
     },
