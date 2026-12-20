@@ -249,6 +249,25 @@ test("remove succeeds when merged and clean: folder, branch and entry are gone",
   assert.doesNotMatch(git(work, "worktree", "list", "--porcelain"), /task\/done/);
 });
 
+test("a failed branch delete keeps the entry so a re-run can finish", () => {
+  const { path, branch } = make("branch-fail");
+  const lock = `${join(commonDirOf(work), "refs", "heads", ...branch.split("/"))}.lock`;
+  writeFileSync(lock, "");
+  let res = remove("branch-fail");
+  assert.equal(res.status, "blocked", JSON.stringify(res));
+  const text = `${res.title}\n${res.reasons.join("\n")}`;
+  assert.match(text, /not deleted/);
+  assert.ok(text.includes(branch));
+  assert.equal(existsSync(path), false);
+  assert.ok(registry().some((e) => e.task === "branch-fail"));
+  assert.notEqual(git(work, "branch", "--list", branch), "");
+  unlinkSync(lock);
+  res = remove("branch-fail");
+  assert.equal(res.status, "ok", JSON.stringify(res));
+  assert.equal(git(work, "branch", "--list", branch), "");
+  assert.equal(registry().some((e) => e.task === "branch-fail"), false);
+});
+
 test("parseStatus separates changes from ignored paths", () => {
   const raw = ["?? new.txt", " M a.js", "!! dist/", "R  b.js", "old.js", ""].join("\0");
   const { changes, ignored } = parseStatus(raw);

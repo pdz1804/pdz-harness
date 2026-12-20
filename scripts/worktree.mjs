@@ -481,6 +481,28 @@ export function checkOrphan(entry, { isMerged, root, repoDir }) {
   return checks;
 }
 
+function checkRemovedFolder(entry, { task, isMerged, repoDir }) {
+  const checks = [];
+  const add = (name, ok, detail = "") => checks.push({ name, ok, detail });
+  const present = existsSync(entry.path);
+  add("folder is gone", !present, present ? `${entry.path} exists again; delete it by hand before finishing the branch removal.` : "");
+  const branchOk = entry.branch === `task/${task}`;
+  add("branch name matches the task", branchOk, branchOk ? "" : `expected task/${task}, found ${entry.branch}`);
+  const hasBranch = branchOk && git(repoDir, ["branch", "--list", entry.branch]).out.trim() !== "";
+  let merged = !hasBranch;
+  let detail = "";
+  if (hasBranch) {
+    try {
+      const head = git(repoDir, ["rev-parse", `refs/heads/${entry.branch}`]);
+      merged = head.code === 0 && Boolean(isMerged(entry.branch, head.out.trim()));
+    } catch (e) {
+      detail = `could not ask GitHub: ${e.message}`;
+    }
+  }
+  add("pull request is merged", merged, detail || `no merged pull request found for ${entry.branch}`);
+  return { checks, hasBranch };
+}
+
 // What a dry run says it would delete: the folder (or, for a tracked worktree, the safe-ignored paths first) and the branch.
 function wouldDelete(entry, orphan, safe, repoDir) {
   const lines = [];
@@ -518,6 +540,42 @@ export function removeWorktree({
   const safe = safeIgnored ?? repoConfig(repoRoot(cwd))?.worktreeSafeIgnored ?? [];
   const mergedFn = isMerged ?? ghMerged(repoDir);
   const rootDir = entry.root ?? defaultRoot(common);
+  // A previous remove deleted the folder but could not delete the branch; finish that work first.
+  if (entry.folderRemoved) {
+    const { checks, hasBranch } = checkRemovedFolder(entry, { task, isMerged: mergedFn, repoDir });
+    const failed = checks.filter((c) => !c.ok);
+    if (failed.length) {
+      return {
+        status: "blocked",
+        title: `Not removed: ${failed.length} check(s) failed`,
+        reasons: failed.map((c) => `${c.name}: ${c.detail}`),
+        checks,
+      };
+    }
+    const marks = checks.map((c) => `ok  ${c.name}`);
+    if (dryRun) {
+      const lines = [...marks];
+      if (hasBranch) lines.push(`delete  branch ${entry.branch}`);
+      lines.push(`drop    entry ${entry.path}`);
+      return { status: "ok", title: `dry run: would finish removing branch ${entry.branch} for ${entry.path}`, lines, checks };
+    }
+    if (hasBranch) {
+      const del = git(repoDir, ["branch", "-D", entry.branch]);
+      if (del.code !== 0) {
+        return blocked(
+          `Folder ${entry.path} is gone, but branch ${entry.branch} was not deleted. The entry stays; run remove again to finish.`,
+          [(del.err || del.out).trim()],
+        );
+      }
+    }
+    writeRegistry(readRegistry().filter((e) => !(e.task === task && same(e.repo, common))));
+    return {
+      status: "ok",
+      title: hasBranch ? `removed branch ${entry.branch} and the entry for ${entry.path}` : `removed the entry for ${entry.path}`,
+      lines: marks,
+      checks,
+    };
+  }
   const orphan = existsSync(entry.path) && !listedByGit(repoDir, entry.path);
   const checks = orphan
     ? checkOrphan(entry, { isMerged: mergedFn, root: defaultRoot(common), repoDir })
@@ -577,10 +635,15 @@ export function removeWorktree({
   // -D is safe only because the merge was checked above; a squash merge makes -d refuse.
   const hasBranch = git(repoDir, ["branch", "--list", entry.branch]).out.trim() !== "";
   const del = hasBranch ? git(repoDir, ["branch", "-D", entry.branch]) : { code: 0, out: "", err: "" };
-  writeRegistry(readRegistry().filter((e) => !(e.task === task && same(e.repo, common))));
   if (del.code !== 0) {
-    return blocked(`Folder removed, but branch ${entry.branch} was not deleted.`, [(del.err || del.out).trim()]);
+    // Keep the entry so a re-run can delete the branch; the folder is already gone, so record that.
+    writeRegistry(readRegistry().map((e) => (e.task === task && same(e.repo, common) ? { ...e, folderRemoved: true } : e)));
+    return blocked(
+      `Folder ${entry.path} was removed, but branch ${entry.branch} was not deleted. The entry stays so remove can be run again to finish.`,
+      [(del.err || del.out).trim()],
+    );
   }
+  writeRegistry(readRegistry().filter((e) => !(e.task === task && same(e.repo, common))));
   return { status: "ok", title: `removed ${entry.path} and branch ${entry.branch}`, lines: marks, checks };
 }
 
