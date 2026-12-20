@@ -6,8 +6,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { CommandTimeoutError, makeGh, run as runCommand } from "../scripts/lib/cli.mjs";
-import { check, evaluate, gather, main, parseJsonStream } from "../scripts/merge-gate.mjs";
+import { parseJsonStream } from "../scripts/lib/json-stream.mjs";
 import { lastVerdict } from "../scripts/lib/verdict.mjs";
+import { check, evaluate, gather, main } from "../scripts/merge-gate.mjs";
 
 const SHA = "a".repeat(40);
 const OLD = "b".repeat(40);
@@ -387,7 +388,17 @@ test("parseJsonStream reads glued pages and braces inside strings", () => {
   const got = parseJsonStream('{"a":"}{"}{"b":[1,2]}[3][4]\n');
   assert.deepEqual(got, [{ a: "}{" }, { b: [1, 2] }, [3], [4]]);
   assert.deepEqual(parseJsonStream(""), []);
-  assert.throws(() => parseJsonStream('{"a":'));
+  assert.throws(() => parseJsonStream('{"a":'), /stops half way/);
+});
+
+test("truncated paginated JSON throws for every consumer", async () => {
+  const truncated = '{"total_count":3,"check_runs":[';
+  const { gh } = fakeGh({ [`api --paginate repos/owner/repo/commits/${SHA}/check-runs?per_page=100`]: truncated });
+  assert.throws(() => gather({ gh, number: 7, config: good().config }), /stops half way/);
+
+  const { publish } = await import("../scripts/track.mjs");
+  const trackGh = { text: () => truncated, json: () => { throw new Error("unexpected"); }, graphql: () => { throw new Error("unexpected"); } };
+  assert.throws(() => publish({ gh: trackGh, slug: "owner/repo", root: ".", config: {}, words: [], now: NOW }), /stops half way/);
 });
 
 // A fake gh: answers by the exact arguments, and records every call.
