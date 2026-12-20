@@ -36,6 +36,7 @@ While waiting for CI, a review, a release workflow or a deploy, follow pdz-leadi
 
 ### 1. Gate
 
+- Update the branch first if it is behind `main` (`gh pr update-branch <n>`, or ask pdz-cooking to bring it up to date), then review the final head: a verdict is tied to a commit, so an update after the review makes it stale.
 - Run `pdz merge-gate --pr <n>`:
   - **Exit 0:** go on.
   - **Exit 2** (unfinished): run `pdz merge-gate --pr <n> --wait 30`.
@@ -57,18 +58,20 @@ While waiting for CI, a review, a release workflow or a deploy, follow pdz-leadi
 
 Run `pdz track release vX.Y.Z` first, in both modes. In `files` mode it refuses while a plan mark disagrees with git, so wait for pdz-planning's plan-update pull request to merge. In `github` mode it refuses while a task is open. Either way: finish the task, or move it to a later release with the owner's agreement.
 
+In `github` mode, run `pdz track labels` so the `no-issue` label exists before the release preparation pull request.
+
 1. The version follows Semantic Versioning:
    - **patch:** fixes only;
    - **minor:** new features;
    - **major:** a breaking change to a public contract.
 2. Release notes in `docs/releases/vX.Y.Z.md`, from [the release notes template](assets/release-notes.md): written for users, not a commit list. The changelog lists the release.
 
-   The notes, the version bump and the changelog entry reach main through a pull request from pdz-cooking, before the tag.
-3. Tag the merge commit: `git tag -a vX.Y.Z -m "vX.Y.Z" <sha>`, then `git push origin vX.Y.Z`.
-4. Publish: `gh release create vX.Y.Z --notes-file docs/releases/vX.Y.Z.md --verify-tag`. Add the build files when the project ships them. When a release workflow builds them, wait for it and read its logs.
-
-5. Update the repository page from the release notes: `gh repo edit --description "<one line>" --add-topic <topic>` (once per topic). Take the text from `docs/releases/vX.Y.Z.md`, not from memory, and change only what the notes say changed. Nothing private goes in it.
-6. In `github` mode, after the release is published and tested: `pdz track release vX.Y.Z --close` closes the release issue and the milestone. Comment the pass/fail table on the release issue first. In `files` mode there is nothing to close.
+   The notes, the version bump and the changelog entry reach main through a release preparation pull request from pdz-cooking, before the tag. In `github` mode it carries the `no-issue` label or is itself a plan task that closes its task issue; it never closes the release issue, because `pdz track release --close` closes the release issue after the tag.
+3. Before the first public release, run `pdz private-check --published` locally. It reads the history and the issue, comment, review and release text with the owner's private words, and it must report clean before anything is tagged or published.
+4. Tag the merge commit: `git tag -a vX.Y.Z -m "vX.Y.Z" <sha>`, then `git push origin vX.Y.Z`.
+5. Publish with the release notes command, which removes the front matter and makes repo-relative links absolute at the tag: `pdz release-notes vX.Y.Z | gh release create vX.Y.Z --notes-file - --verify-tag`. Add the build files when the project ships them. When a release workflow builds them, wait for it and read its logs.
+6. Update the repository page from the release notes: `gh repo edit --description "<one line>" --add-topic <topic>` (once per topic). Take the text from `docs/releases/vX.Y.Z.md`, not from memory, and change only what the notes say changed. Nothing private goes in it.
+7. In `github` mode, after the release is published and tested: `pdz track release vX.Y.Z --close` closes the release issue and the milestone. Comment the pass/fail table on the release issue first. In `files` mode there is nothing to close.
 
 ### 5. Deploy (when the project deploys)
 
