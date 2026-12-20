@@ -10,7 +10,7 @@ target_release: v0.2.0, v0.3.0, v0.4.0 and v0.5.0
 
 # Work tracked on GitHub, led by one agent, in any coding agent
 
-There are two tracker modes, set by `tracker` in `.pdz/config.json`: `files` (the default) keeps a task's status in the plan and in git, and `github` keeps it in issues. Stories 1 to 9 and 13 to 17 describe the `github` mode; story 18 states the linked-issue rule for a release preparation pull request in both modes. Stories 10 to 12 describe `files`, and the switch between them.
+There are two tracker modes, set by `tracker` in `.pdz/config.json`: `files` (the default) keeps a task's status in the plan and in git, and `github` keeps it in issues. Stories 1 to 9 and 13 to 17 describe the `github` mode; story 18 states how a release preparation pull request meets the linked-issue rule in `github` mode, and that in `files` mode it has no closing line. Stories 10 to 12 describe `files`, and the switch between them.
 
 ## Problem
 
@@ -45,7 +45,7 @@ Specs and plans are files, but the state of the work lives in chat sessions. Whe
 | 15 | trust the sources of the milestone table | an open pull request counts only when its branch is in the same repository. A merged pull request can count once it closes a tracked issue. A verdict requires `reviewer=agent` and comes from an account in `trustedReviewers` or a PR author with `OWNER`, `MEMBER` or `COLLABORATOR` association. Dismissed and pending reviews are ignored. When a task has no issue number in the plan, a marker only counts on an issue assigned to the same release milestone |
 | 16 | know when the page last changed | it says `updated YYYY-MM-DD HH:mm (UTC+hh:mm)` in the zone set by `timezone` in `.pdz/config.json` (an IANA name), labelled UTC when unset; an unknown zone is an error. The description is written only when the table differs, so the time means "last change". A query that returns its limit is an error, never a partial table |
 | 17 | have the page change by itself | in a tracked repo, `status.yml` publishes on relevant issue, pull request, milestone and trusted PR comment events, after successful same-repo `pull_request_review` signal runs, on a half-hour schedule, and on manual dispatch |
-| 18 | prepare a release without a closing issue that the release must wait for | a release preparation pull request meets the linked-issue rule either by being a plan task that closes its task issue or by carrying the `no-issue` label from `pdz track labels`; it never closes the release issue, because a `Part of #N` mention is not a closing reference and `track release --close` closes the release issue after the tag; in `files` mode it has no closing line |
+| 18 | prepare a release without a closing issue that the release must wait for | in `github` mode, a release preparation pull request meets the linked-issue rule either by being a plan task that closes its task issue or by carrying the `no-issue` label from `pdz track labels`; it never closes the release issue, because a `Part of #N` mention is not a closing reference and `track release --close` closes the release issue after the tag; in `files` mode it has no closing line |
 
 ## Not in scope
 
