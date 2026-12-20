@@ -614,6 +614,15 @@ test("fetch layer: a job with only boilerplate and a skipped step blocks and nam
   has(r, "Run browser tests");
 });
 
+test("fetch layer: a closing reference to another repository does not satisfy the linked-issue rule", () => {
+  const pr = { ...good().pr, closingIssuesReferences: [{ number: 3, repository: { name: "other", owner: { login: "other" } } }] };
+  const key = "pr view 7 --json number,state,isDraft,headRefOid,baseRefName,baseRefOid,mergeable,author,url,labels,closingIssuesReferences,body";
+  const { gh } = fakeGh({ [key]: JSON.stringify(pr) });
+  const r = check({ gh, number: 7, config: { ...good().config, tracker: "github" }, settings: {}, now: NOW });
+  assert.equal(r.status, "blocked");
+  has(r, "no linked issue");
+});
+
 test("fetch layer: --repo is passed on to gh pr view", () => {
   const { gh, calls } = fakeGh({
     "pr view 7 --json number,state,isDraft,headRefOid,baseRefName,baseRefOid,mergeable,author,url,labels,closingIssuesReferences,body --repo owner/repo": JSON.stringify(good().pr),
@@ -762,6 +771,16 @@ test("the github tracker refuses a bare number, a cross-repository link and a li
     assert.equal(r.status, "blocked", body);
     has(r, "no linked issue");
   }
+});
+
+test("the github tracker ignores a closing reference to another repository", () => {
+  const base = { ...withConfig({ tracker: "github" }), repo: "owner/repo" };
+  const pr = good().pr;
+  const cross = evaluate(good({ ...base, pr: { ...pr, closingIssuesReferences: [{ number: 3, repository: { name: "other", owner: { login: "other" } } }] } }));
+  assert.equal(cross.status, "blocked");
+  has(cross, "no linked issue");
+  const here = evaluate(good({ ...base, pr: { ...pr, closingIssuesReferences: [{ number: 3, repository: { name: "Repo", owner: { login: "Owner" } } }] } }));
+  assert.equal(here.status, "ready");
 });
 
 test("the no-linked-issue message names every accepted form", () => {
