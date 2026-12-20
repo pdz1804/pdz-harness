@@ -149,6 +149,7 @@ After pdz-shipping returns a passing table:
 - No `--no-verify`, no force push to a shared branch, no skipped or deleted test to get green.
 - Pushes are serialized by the lead's push queue, one per machine; no worker pushes out of turn or retries a push on its own.
 - No secrets, home folders or private names in any file or message. `pdz private-check` runs in the hooks.
+- Write any text that goes to GitHub or git into a file with a literal (single-quoted) here-string or a file tool, and pass it with `--body-file`, `-F body=@file` or `git commit -F`. Never inline Markdown with backticks in a double-quoted string; post comments with `pdz post-comment`.
 - Leave the app running at the end when the user tests it by hand, and say where it runs.
 
 ## Report

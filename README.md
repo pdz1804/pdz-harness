@@ -38,7 +38,8 @@ The scripts behind them:
 | `approvals` | a standing approval for `release` or `login` is live: added from a terminal only, signed by the settings owner login, in scope for the repo, not expired and at most 90 days off |
 | `repo-check` | the repo has what the [standard](docs/specs/0002-repo-standard.md) requires for its kind |
 | `worktree` | a worktree is created from a freshly fetched base (needs a reachable `origin`; `--no-fetch` branches from the local base and warns it may be stale), and removed only when its work is merged and nothing is left behind |
-| `post-review` | every must-fix or should-fix comment lands on a changed line, and nits go to the summary under `### Nits` |
+| `post-comment` | the file has no control character or tab after a letter, and the posted comment reads back byte for byte equal to the file |
+| `post-review` | every must-fix or should-fix comment lands on a changed line, and nits go to the summary under `### Nits`; the summary and every comment body pass the same text check |
 | `skill-check` | skill names, sizes and links are right, and each action has exactly one owner |
 | `private-check` | no secret, home folder, private link or private word is in the files or git history (GitHub's own bot trailers excepted), and with `--published` none is in the published GitHub text or old commits |
 | `release-notes` | a release body has no front matter and its repository-relative links point at the tag |

@@ -110,6 +110,10 @@ Then:
 
 Report what was undone and why.
 
+## Rules that do not bend
+
+- Write any text that goes to GitHub or git into a file with a literal (single-quoted) here-string or a file tool, and pass it with `--body-file`, `-F body=@file` or `git commit -F`. Never inline Markdown with backticks in a double-quoted string; post comments with `pdz post-comment`.
+
 ## Hand back
 
 Give pdz-cooking the pass/fail table and the merge commit, so it can remove the worktree. Give the owner the same table, plus the release and deploy links.

@@ -8,6 +8,7 @@ const COMMANDS = {
   "merge-gate": "Say whether a pull request may be merged",
   mine: "Count repeated flows in your agent history, then lint, install or purge what it found",
   page: "Build a reading page from Markdown, or check a page in light, dark and phone width",
+  "post-comment": "Post a comment from a file and re-read it to confirm GitHub kept it byte for byte",
   "post-review": "Post a review with line comments to a pull request",
   "private-check": "Refuse secrets, home folders and private words",
   "release-notes": "Print a release notes body without front matter and with tag links",
