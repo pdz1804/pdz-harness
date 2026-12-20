@@ -56,11 +56,13 @@ Where it goes:
 | should-fix | Works today but will break or mislead: a missing edge case, an unclear error, a gap in tests | no, but answer it |
 | nit | Taste or tidiness | no |
 
+A nit is summary only: `post-review` writes it into the review summary under `### Nits`, never into a line thread, so it does not hold the merge gate open. It still counts in the count line and the findings table.
+
 ## Stages
 
 ### 1. Pin what is judged
 
-- **Pull request:** `gh pr view <n> --json headRefOid,baseRefName,files` and `gh pr diff <n>`. Record the head commit; every finding is about that commit.
+- **Pull request:** update the branch onto `main` FIRST (for example `gh pr update-branch <n>`, or ask the author to bring it up to date), then review the final head: `gh pr view <n> --json headRefOid,baseRefName,files` and `gh pr diff <n>`. Record the head commit after the update; every finding and the verdict are about that final head commit, never an older one.
 - **Re-review after fixes:** read the previous review, then judge only what changed since its commit (`git diff <old>..<new>`) and whether each old finding is really fixed. Do not reopen what was settled, unless the new code changes it.
 - **Large change** (over about 800 changed lines): list the files by risk and review the riskiest fully. Say in "Not checked" what you skimmed.
 
@@ -98,7 +100,7 @@ For every must-fix and should-fix finding:
 - Then a second agent, or you in a second pass, tries to prove it wrong. If it cannot be triggered, drop it, or lower it to a question in the summary.
 - Run experiments in a copy under a temporary folder, never in the worktree under review. Never export `GIT_*` variables in a shell that touches a real repo: git then acts on that repo, whatever folder you are in.
 
-A finding with no line and no trigger is not posted. A problem that belongs to no changed line, such as a missing test, a caller that was not updated or a deleted safeguard, still goes into `comments`, and can still be must-fix. Give it the real line the problem is on: the call that was not updated, the function that has no test, or line 1 of a file that should exist or should change. Do not move it onto a nearby changed line to get it posted inline. `post-review` puts a comment inline only when its line is part of the diff; any other comment goes into a "Findings outside the changed lines" section and is counted, so the count line and the findings table agree. Do not write it into the summary by hand. A `suggestion` block can only be applied inline, so give the fix in words for these.
+A finding with no line and no trigger is not posted. A problem that belongs to no changed line, such as a missing test, a caller that was not updated or a deleted safeguard, still goes into `comments`, and can still be must-fix. Give it the real line the problem is on: the call that was not updated, the function that has no test, or line 1 of a file that should exist or should change. Do not move it onto a nearby changed line to get it posted inline. A `nit` never becomes a line comment: `post-review` puts it in the summary under `### Nits`. A must-fix or should-fix comment is posted inline only when its line is part of the diff; any other goes into a "Findings outside the changed lines" section and is counted, so the count line and the findings table agree. Do not write it into the summary by hand. A `suggestion` block can only be applied inline, so give the fix in words for these.
 
 ### 5. Write
 
@@ -113,7 +115,7 @@ A finding with no line and no trigger is not posted. A problem that belongs to n
   "comments": [{ "path": "src/a.ts", "line": 40, "startLine": 38, "side": "RIGHT", "severity": "must-fix", "body": "<comment>" }] }
 ```
 
-  Use `"reviewer": "bot"` when you run as the repo's review bot. A review with no findings has `"comments": []`; that is valid.
+  Use `"reviewer": "bot"` when you run as the repo's review bot. A review with no findings has `"comments": []`; that is valid, and so is a review of only nits, which posts no inline comments.
 - Run `pdz post-review --input review.json --dry-run --json` and read the payload it would send, then post without `--dry-run`. If the pull request moved to a new commit meanwhile, the script refuses: review again.
 - The review is always posted as a plain comment review, never "approve" or "request changes": an author cannot approve their own pull request. The verdict lives only in the marker line, which is what the merge gate reads.
 
