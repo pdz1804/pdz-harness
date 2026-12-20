@@ -54,6 +54,16 @@ test("a body without front matter is unchanged", () => {
   assert.equal(renderReleaseNotes(text, { repo: REPO, tag: TAG }), text);
 });
 
+test("a body that starts with a horizontal rule is unchanged", () => {
+  const text = "---\n\nIntro paragraph.\n\n---\n\nMore.\n";
+  assert.equal(renderReleaseNotes(text, { repo: REPO, tag: TAG }), text);
+});
+
+test("a horizontal rule after a heading stays in the body", () => {
+  const text = "# v1.2.3\n\n---\n\nAfter\n";
+  assert.equal(renderReleaseNotes(text, { repo: REPO, tag: TAG }), text);
+});
+
 test("relative link paths become tag URLs", () => {
   const text = [
     "[readme](../../README.md)",
@@ -88,6 +98,26 @@ test("inline image links become tag URLs", () => {
   assert.equal(
     renderReleaseNotes("![diagram](../assets/diagram.png)", { repo: REPO, tag: TAG }),
     `![diagram](${BASE}/docs/assets/diagram.png)`,
+  );
+});
+
+test("inline links keep titles and angle brackets and rewrite their targets", () => {
+  const text = '[x](../../README.md "title") [z](<../../README.md>) [v](<../../README.md> "title") [w](../../README.md "T (1)")';
+  assert.equal(
+    renderReleaseNotes(text, { repo: REPO, tag: TAG }),
+    `[x](${BASE}/README.md "title") [z](<${BASE}/README.md>) [v](<${BASE}/README.md> "title") [w](${BASE}/README.md "T (1)")`,
+  );
+});
+
+test("links inside inline code spans are untouched", () => {
+  const text = "Try `[x](../../README.md)` and ``[y](../../README.md)`` and [z](../../README.md).";
+  assert.equal(
+    renderReleaseNotes(text, { repo: REPO, tag: TAG }),
+    `Try \`[x](../../README.md)\` and \`\`[y](../../README.md)\`\` and [z](${BASE}/README.md).`,
+  );
+  assert.equal(
+    renderReleaseNotes("[`x`](../../README.md) and ``a ` [y](../../README.md)``", { repo: REPO, tag: TAG }),
+    `[\`x\`](${BASE}/README.md) and \`\`a \` [y](../../README.md)\`\``,
   );
 });
 

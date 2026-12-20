@@ -31,17 +31,63 @@ export function tagUrl(repo, tag, target, base = NOTES_DIR) {
   return `https://github.com/${repo}/blob/${tag}/${parts.join("/")}${suffix}`;
 }
 
-function rewriteLinks(line, repo, tag) {
-  const rewrite = (target) => tagUrl(repo, tag, target) ?? target;
+function protectCodeSpans(line) {
+  const spans = [];
+  let masked = "";
+  let i = 0;
+  let start = 0;
+  while (i < line.length) {
+    if (line[i] !== "`") {
+      i++;
+      continue;
+    }
+    let runEnd = i;
+    while (line[runEnd] === "`") runEnd++;
+    const length = runEnd - i;
+    let close = runEnd;
+    while (close < line.length) {
+      if (line[close] !== "`") {
+        close++;
+        continue;
+      }
+      let end = close;
+      while (line[end] === "`") end++;
+      if (end - close === length) break;
+      close = end;
+    }
+    if (close >= line.length) {
+      i = runEnd;
+      continue;
+    }
+    masked += `${line.slice(start, i)}\uE000${spans.length}\uE001`;
+    spans.push(line.slice(i, close + length));
+    i = close + length;
+    start = i;
+  }
+  return { masked: masked + line.slice(start), spans };
+}
+
+function rewriteMarkdown(line, repo, tag) {
+  const rewrite = (target) => {
+    if (target.startsWith("<") && target.endsWith(">")) {
+      const inner = target.slice(1, -1);
+      return `<${tagUrl(repo, tag, inner) ?? inner}>`;
+    }
+    return tagUrl(repo, tag, target) ?? target;
+  };
   const inline = line.replace(/(!?\[[^\]]*\]\(\s*)(<[^>]*>|[^\s)]+)([^)]*\))/g, (all, open, target, rest) => {
-    if (target.startsWith("<") && target.endsWith(">")) return `${open}<${rewrite(target.slice(1, -1))}>${rest}`;
     return `${open}${rewrite(target)}${rest}`;
   });
   const ref = /^(\s{0,3}\[[^\]]+\]:\s*)(<[^>]*>|\S+)(.*)$/.exec(inline);
   if (!ref) return inline;
-  const [, open, target, rest] = ref;
-  if (target.startsWith("<") && target.endsWith(">")) return `${open}<${rewrite(target.slice(1, -1))}>${rest}`;
-  return `${open}${rewrite(target)}${rest}`;
+  return `${ref[1]}${rewrite(ref[2])}${ref[3]}`;
+}
+
+function rewriteLinks(line, repo, tag) {
+  if (!line.includes("`")) return rewriteMarkdown(line, repo, tag);
+  // Mask code spans with placeholders so a link label may still hold code while the span stays verbatim.
+  const { masked, spans } = protectCodeSpans(line);
+  return rewriteMarkdown(masked, repo, tag).replace(/\uE000(\d+)\uE001/g, (all, n) => spans[Number(n)]);
 }
 
 export function transformBody(body, { repo, tag }) {
@@ -66,11 +112,19 @@ export function transformBody(body, { repo, tag }) {
   return out.join("");
 }
 
+// A leading --- block is front matter only when every line is a key: value mapping; otherwise it is body text, such as a horizontal rule.
+function stripFrontMatter(text) {
+  const block = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?/.exec(text);
+  if (!block) return text;
+  const lines = block[1].split(/\r?\n/).filter((line) => line.trim() && !line.trim().startsWith("#"));
+  if (!lines.length || !lines.every((line) => /^\s*[\w-]+\s*:/.test(line))) return text;
+  return parseFrontMatter(text).body;
+}
+
 export function renderReleaseNotes(text, { repo, tag }) {
   if (!SLUG.test(repo ?? "")) throw new Error(`repository must be owner/name, not ${JSON.stringify(repo)}`);
   if (!VERSION.test(tag ?? "")) throw new Error(`tag must look like vX.Y.Z, not ${JSON.stringify(tag)}`);
-  const { body } = parseFrontMatter(text);
-  return transformBody(body, { repo, tag });
+  return transformBody(stripFrontMatter(text), { repo, tag });
 }
 
 export function readReleaseNotes({ root, tag, repo }) {
@@ -111,7 +165,8 @@ export async function main(argv, deps = {}) {
     return EXIT.USAGE;
   }
   try {
-    const gh = deps.gh ?? makeGh();
+    // --repo needs no remote lookup, so the gh runner is only built when the repository must be read from the remote.
+    const gh = values.repo === undefined ? deps.gh ?? makeGh() : null;
     const repo = resolveRepo(gh, values.repo);
     const root = deps.root ?? repoRoot();
     process.stdout.write(readReleaseNotes({ root, tag, repo }));
