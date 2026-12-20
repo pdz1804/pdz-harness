@@ -179,6 +179,15 @@ test("a malformed known log line blocks with the entry and key named", () => {
   }
 });
 
+test("a known log line list that is not a list or holds a non-object blocks", () => {
+  const notList = evaluate(good(withConfig({ knownLogLines: { pattern: "x", until: "2026-12-31" } })));
+  assert.equal(notList.status, "blocked");
+  has(notList, '"knownLogLines" must be a list');
+  const notObject = evaluate(good(withConfig({ knownLogLines: ["Node 20 actions are deprecated"] })));
+  assert.equal(notObject.status, "blocked");
+  has(notObject, '"knownLogLines[0]" must be an object');
+});
+
 test("a short log blocks", () => {
   const r = evaluate(good({ logs: { 1: "one\ntwo\n", 2: cleanLog } }));
   assert.equal(r.status, "blocked");
