@@ -70,8 +70,8 @@ export function board({ gh, title, config }) {
   }
 
   const issues = listIssues(gh, undefined, "number,title,state,body,labels,milestone,url").filter((i) => (i.body ?? "").includes("<!-- pdz-task:"));
-  const prs = gh.json(["pr", "list", "--state", "open", "--limit", "200", "--json", "number,closingIssuesReferences"]);
-  const states = new Map(derive(issues, prs).map((r) => [r.number, r.state]));
+  const prs = gh.json(["pr", "list", "--state", "open", "--limit", "200", "--json", "number,isCrossRepository,closingIssuesReferences"]);
+  const states = new Map(derive(issues, prs, `${owner}/${name}`).map((r) => [r.number, r.state]));
   const items = itemList();
   let moved = 0;
   for (const issue of issues) {

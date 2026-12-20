@@ -140,8 +140,48 @@ test("state comes from GitHub facts alone", () => {
     task(6, label("status:in-progress")),
     task(7, { body: marker("v1.2.0", "release") }),
   ];
-  const rows = derive(issues, [{ number: 50, closingIssuesReferences: [{ number: 6 }] }]);
+  const rows = derive(issues, [{ number: 50, isCrossRepository: false, closingIssuesReferences: [{ number: 6, repository: { name: "r", owner: { login: "o" } } }] }], "o/r");
   assert.deepEqual(rows.map((r) => [r.number, r.state]), [[1, "done"], [2, "ready"], [3, "blocked"], [4, "in-progress"], [5, "human"], [6, "review"]]);
+});
+
+test("status marks an issue in review only from this repository's pull request and closing reference", () => {
+  const here = { name: "r", owner: { login: "o" } };
+  const rows = derive(
+    [task(6), task(7), task(8)],
+    [
+      { number: 50, isCrossRepository: false, closingIssuesReferences: [{ number: 6, repository: { name: "other", owner: { login: "made" } } }] },
+      { number: 51, isCrossRepository: true, closingIssuesReferences: [{ number: 7, repository: here }] },
+      { number: 52, closingIssuesReferences: [{ number: 7, repository: here }] },
+      { number: 53, isCrossRepository: false, closingIssuesReferences: [{ number: 8, repository: { name: "R", owner: { login: "O" } } }] },
+    ],
+    "o/r",
+  );
+  assert.deepEqual(rows.map((r) => [r.number, r.state, r.pr]), [[6, "ready", undefined], [7, "ready", undefined], [8, "review", 53]]);
+  const gh = fake({ issues: [task(6), task(7)], prs: [
+    { number: 50, isCrossRepository: false, closingIssuesReferences: [{ number: 6, repository: { name: "other", owner: { login: "other" } } }] },
+    { number: 51, isCrossRepository: false, closingIssuesReferences: [{ number: 7, repository: here }] },
+  ] });
+  const shown = status({ gh, release: "v1.2.0" }).tasks;
+  assert.deepEqual(shown.map((r) => [r.number, r.state, r.pr]), [[6, "ready", undefined], [7, "review", 51]]);
+});
+
+test("status follows GH_REPO for review state instead of the checkout's repository", async () => {
+  const calls = [];
+  const here = { name: "r", owner: { login: "o" } };
+  const gh = {
+    text: () => "made/up\n",
+    json: (args) => {
+      calls.push(args);
+      const line = args.join(" ");
+      if (line.startsWith("issue list")) return [task(7)];
+      if (line.startsWith("pr list")) return [{ number: 51, isCrossRepository: false, closingIssuesReferences: [{ number: 7, repository: here }] }];
+      throw new Error(`unexpected: ${line}`);
+    },
+  };
+  const r = await capture(() => main(["status", "--release", "v1.2.0"], { gh, root: ".", words: [], config: { tracker: "github" }, env: { GH_REPO: "o/r" } }));
+  assert.equal(r.code, 0);
+  assert.match(r.out, /#7\s+review\s+t7\s+\(pull request #51\)/);
+  assert.ok(calls.length === 2 && calls.every((a) => a[a.indexOf("--repo") + 1] === "o/r"), JSON.stringify(calls));
 });
 
 test("move refuses a taken, waiting, closed or person-only task", () => {
@@ -247,6 +287,17 @@ test("a cut-off issue list stops the sync, and odd task numbers are refused", ()
   assert.throws(() => sync({ gh, planText: PLAN, planPath: "p.md" }), /incomplete/);
   assert.equal(gh.writes.length, 0);
   assert.throws(() => parsePlan(PLAN.replace("| 1 | second", "| 1.1 | second")), /may hold only/);
+});
+
+test("a cut-off merged list stops check and a cut-off open list stops status", () => {
+  const many = (n, make) => Array.from({ length: n }, (_, i) => make(i + 1));
+  const tracked = task(1, { createdAt: "2026-01-01T00:00:00Z" });
+  const merged = many(100, (n) => ({ number: n, mergedAt: "2026-02-01T00:00:00Z", labels: [], closingIssuesReferences: [{ number: 1 }] }));
+  assert.throws(() => check({ gh: fake({ issues: [tracked], prs: merged }) }), /incomplete/);
+  assert.equal(check({ gh: fake({ issues: [tracked], prs: merged.slice(1) }) }).status, "ok");
+  const open = many(200, (n) => ({ number: n, isCrossRepository: false, closingIssuesReferences: [] }));
+  assert.throws(() => status({ gh: fake({ issues: [tracked], prs: open }), release: "v1.2.0" }), /incomplete/);
+  assert.equal(status({ gh: fake({ issues: [tracked], prs: open.slice(1) }), release: "v1.2.0" }).status, "ok");
 });
 
 test("drift refuses forged markers without the matching release milestone", () => {
@@ -378,8 +429,18 @@ test("a closed pull request that was not merged is never asked for, so it is not
   const gh = filesGh();
   derived({ gh });
   assert.ok(gh.calls.every((c) => !c.includes("--state closed") && !c.includes("--state all")));
-  assert.ok(gh.calls.some((c) => c.includes("--state merged") && c.includes("--search head:task/t1 ") && c.includes("--json number,headRefName,baseRefName,mergedAt --limit 100")));
+  assert.ok(gh.calls.some((c) => c.includes("--state merged") && c.includes("--search head:task/ ") && c.includes("--json number,headRefName,baseRefName,mergedAt --limit 100")));
   assert.ok(gh.calls.some((c) => c.includes("--state open")));
+});
+
+test("many tasks cost at most one search per state, not one per task", () => {
+  const tasks = Array.from({ length: 50 }, (_, i) => ({ id: `T${i + 1}` }));
+  const gh = filesGh({ merged: [pr(1, "task/t1-a")], open: [pr(2, "task/t2-b")] });
+  const rows = deriveFiles({ tasks, git: nothing, gh, since: SINCE });
+  const searches = gh.calls.filter((c) => c.startsWith("pr list") && c.includes("--search"));
+  assert.equal(searches.length, 2);
+  assert.ok(searches.every((c) => c.includes("--search head:task/ ")));
+  assert.deepEqual([rows[0].state, rows[1].state, rows[2].state], ["done", "review", "todo"]);
 });
 
 test("a merge into any base but the default branch is not done", () => {
