@@ -382,3 +382,76 @@ test("private-check names the commit for a history finding", async () => {
   assert.equal(r.result.found.some((f) => f.file === `git history ${r.sha}`), true, JSON.stringify(r.result));
   assert.equal(r.result.lines.some((line) => line.includes(r.sha)), true, JSON.stringify(r.result.lines));
 });
+
+async function privateCheckIn(dir, argv) {
+  const home = mkdtempSync(join(tmpdir(), "pdz-home-"));
+  const cwd = process.cwd();
+  const prevHome = process.env.PDZ_HOME;
+  process.env.PDZ_HOME = home;
+  process.chdir(dir);
+  const write = process.stdout.write.bind(process.stdout);
+  let out = "";
+  process.stdout.write = (s) => ((out += s), true);
+  try {
+    const { main } = await import("../scripts/private-check.mjs");
+    const code = await main(argv);
+    return { code, out, result: argv.includes("--json") ? JSON.parse(out) : null };
+  } finally {
+    process.stdout.write = write;
+    process.chdir(cwd);
+    if (prevHome === undefined) delete process.env.PDZ_HOME;
+    else process.env.PDZ_HOME = prevHome;
+  }
+}
+
+function tempRepo(files = {}) {
+  const dir = mkdtempSync(join(tmpdir(), "pdz-private-"));
+  gitIn(dir, ["init", "-q"]);
+  gitIn(dir, ["config", "user.name", "Dev"]);
+  gitIn(dir, ["config", "user.email", "dev@example.com"]);
+  gitIn(dir, ["config", "commit.gpgsign", "false"]);
+  for (const [name, content] of Object.entries(files)) writeFileSync(join(dir, name), content);
+  return dir;
+}
+
+const skippedByFile = (result) => Object.fromEntries(result.skipped.map((s) => [s.file, s.reason]));
+
+test("private-check reports files over 2 MB and NUL files as skipped", async () => {
+  const dir = tempRepo({
+    "big.txt": "a".repeat(2_000_001),
+    "bin.dat": Buffer.from([0x61, 0, 0x62]),
+    "small.txt": "clean\n",
+  });
+  const json = await privateCheckIn(dir, ["--all", "--json"]);
+  assert.equal(json.code, 0);
+  assert.deepEqual(skippedByFile(json.result), { "big.txt": "too large", "bin.dat": "binary" });
+  assert.deepEqual(json.result.found, []);
+  assert.doesNotMatch(json.result.title, /nothing private found/);
+  assert.match(json.result.title, /2 file\(s\) skipped/);
+  assert.equal(json.result.lines.some((line) => line.includes("big.txt") && line.includes("skipped")), true, JSON.stringify(json.result.lines));
+  const human = await privateCheckIn(dir, ["--all"]);
+  assert.equal(human.code, 0);
+  assert.doesNotMatch(human.out, /OK: nothing private found/);
+  assert.match(human.out, /big\.txt: skipped, too large/);
+  assert.match(human.out, /bin\.dat: skipped, binary/);
+});
+
+test("private-check --staged reports skipped files instead of passing silently", async () => {
+  const dir = tempRepo({
+    "big.txt": "a".repeat(2_000_001),
+    "bin.dat": Buffer.from([0x61, 0, 0x62]),
+    "small.txt": "clean\n",
+  });
+  gitIn(dir, ["add", "big.txt", "bin.dat", "small.txt"]);
+  const json = await privateCheckIn(dir, ["--staged", "--json"]);
+  assert.equal(json.code, 0);
+  assert.deepEqual(skippedByFile(json.result), { "big.txt": "too large", "bin.dat": "binary" });
+  assert.deepEqual(json.result.found, []);
+  assert.doesNotMatch(json.result.title, /nothing private found/);
+  assert.match(json.result.title, /2 file\(s\) skipped/);
+  const human = await privateCheckIn(dir, ["--staged"]);
+  assert.equal(human.code, 0);
+  assert.doesNotMatch(human.out, /OK: nothing private found/);
+  assert.match(human.out, /big\.txt: skipped, too large/);
+  assert.match(human.out, /bin\.dat: skipped, binary/);
+});
