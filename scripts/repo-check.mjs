@@ -209,7 +209,7 @@ export function unpinnedUses(text) {
   return bad;
 }
 
-function buildContext(dir, { kind, config, runner, isPublic }) {
+function buildContext(dir, { kind, config, runner, isPublic, reader = read }) {
   const c = {
     dir,
     kind,
@@ -220,6 +220,7 @@ function buildContext(dir, { kind, config, runner, isPublic }) {
     workflows: workflowsOf(dir),
     code: codeFiles(dir),
     traits: new Set(config?.traits ?? []),
+    read: reader,
   };
   c.workflowText = c.workflows.map((w) => stripComments(w.text)).join("\n");
   const ask = isPublic ? () => ({ value: isPublic() }) : () => visibility(dir, runner);
@@ -284,7 +285,9 @@ const DOCS_TESTS = "docs repo: only links and spelling are checked";
 const readmeCheck = (c) => {
   const name = findName(ls(c.dir), /^readme(\.md)?$/i);
   if (!name) return fail("no README.md");
-  const heads = [...read(c.dir, name).matchAll(/^#{1,6}\s+(.+)$/gm)].map((m) => m[1].toLowerCase());
+  const text = c.read(c.dir, name);
+  if (text === null) return fail("README exists but could not be read");
+  const heads = [...text.matchAll(/^#{1,6}\s+(.+)$/gm)].map((m) => m[1].toLowerCase());
   const want = {
     "what it is": /what|about|overview|intro|why|purpose|summary/,
     install: /install|setup|set up|getting started|quick ?start|requirements|prerequisite/,
@@ -543,8 +546,8 @@ export function guessOrPick(dir, config, wanted) {
   return { kind: guess.kind, how: `guessed: ${guess.why}`, guessed: true };
 }
 
-export function evaluate(dir, { kind, config = null, runner = run, isPublic } = {}) {
-  const c = buildContext(dir, { kind, config, runner, isPublic });
+export function evaluate(dir, { kind, config = null, runner = run, isPublic, reader } = {}) {
+  const c = buildContext(dir, { kind, config, runner, isPublic, reader });
   const results = ITEMS.map((it) => {
     const base = { area: it.area, item: it.item, level: it.level };
     const applies = it.applies(c);

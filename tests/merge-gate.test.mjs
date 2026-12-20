@@ -161,6 +161,19 @@ test("a known log line passes until its date and blocks after", () => {
   has(expired, "Node 20 actions are deprecated");
 });
 
+test("a malformed known log line blocks with the entry and key named", () => {
+  const missingUntil = evaluate(good(withConfig({ knownLogLines: [{ pattern: "Node 20 actions are deprecated", reason: "upstream" }] })));
+  assert.equal(missingUntil.status, "blocked");
+  has(missingUntil, "knownLogLines[0].until");
+  assert.ok(!missingUntil.reasons.some((r) => r.includes("expired on undefined")));
+  const missingPattern = evaluate(good(withConfig({ knownLogLines: [{ reason: "upstream", until: "2026-12-31" }] })));
+  assert.equal(missingPattern.status, "blocked");
+  has(missingPattern, "knownLogLines[0].pattern");
+  const badUntil = evaluate(good(withConfig({ knownLogLines: [{ pattern: "x", until: "soon" }] })));
+  assert.equal(badUntil.status, "blocked");
+  has(badUntil, "knownLogLines[0].until");
+});
+
 test("a short log blocks", () => {
   const r = evaluate(good({ logs: { 1: "one\ntwo\n", 2: cleanLog } }));
   assert.equal(r.status, "blocked");

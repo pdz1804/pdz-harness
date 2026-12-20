@@ -266,6 +266,18 @@ test("an old gh without visibility falls back to isPrivate and names the version
   }
 });
 
+test("an unreadable README fails its item instead of crashing", () => {
+  const root = smallRepo();
+  try {
+    const results = evaluate(root, { kind: "small", isPublic: PRIVATE, reader: () => null });
+    const r = find(results, "README");
+    assert.equal(r.status, "fail");
+    assert.equal(r.detail, "README exists but could not be read");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("main exits 0 for a complete repo, 1 when a required item fails, 64 for a bad kind", async () => {
   const root = smallRepo();
   const out = [];
