@@ -67,7 +67,7 @@ function knownLogLinesOf(config, nowMs) {
 }
 
 // Pure: every input is already fetched, so tests need no network.
-export function evaluate({ pr, compare, checks = [], logs = {}, annotations = {}, steps = {}, threads = [], threadsTruncated = false, reviews = [], comments = [], headDate, config, settings = {}, now }) {
+export function evaluate({ pr, compare, checks = [], logs = {}, annotations = {}, steps = {}, threads = [], threadsTruncated = false, reviews = [], comments = [], headDate, config, settings = {}, now, noLogs = false }) {
   if (!config) return { status: "blocked", reasons: ["no .pdz/config.json: run pdz-setup"], sha: pr?.headRefOid ?? null };
 
   let tracker;
@@ -129,7 +129,7 @@ export function evaluate({ pr, compare, checks = [], logs = {}, annotations = {}
       if (!skippable[run.name]) block(`check "${run.name}" was skipped and the repo gives no reason: list it in skippable, or fix the workflow`);
       continue;
     }
-    block(`check "${run.name}" ${c}`);
+    block(`check "${run.name}" ${c}${noLogs ? ": logs not read (--no-logs)" : ""}`);
   }
 
   // 4. Logs and annotations
@@ -150,7 +150,7 @@ export function evaluate({ pr, compare, checks = [], logs = {}, annotations = {}
         if (skipped.length && !ranReal) block(`job "${run.name}": only setup steps ran and these steps were skipped: ${skipped.join(", ")}: fix the workflow condition, or list the job in stepsMayAllSkip`);
       }
     }
-    if (run.app?.slug === "github-actions" && run.conclusion !== "skipped") {
+    if (!noLogs && run.app?.slug === "github-actions" && run.conclusion !== "skipped") {
       const log = logs[run.id];
       if (log === undefined || log === null || typeof log !== "string") {
         const why = log?.error ? ` (${cut(log.error, 100)})` : "";
@@ -278,7 +278,7 @@ export function fetchBaseConfig({ gh, number, repo }) {
 }
 
 // Fills evaluate()'s inputs from GitHub. A log that cannot be read is kept as {error}, so evaluate can say what to do.
-export function gather({ gh, number, repo, config }) {
+export function gather({ gh, number, repo, config, noLogs = false, progress = () => {} }) {
   const flag = repo ? ["--repo", repo] : [];
   const pr = gh.json(["pr", "view", String(number), "--json", PR_FIELDS, ...flag]);
   const slug = repo ?? gh.text(["repo", "view", "--json", "nameWithOwner", "-q", ".nameWithOwner"]).trim();
@@ -286,6 +286,7 @@ export function gather({ gh, number, repo, config }) {
   const api = `repos/${slug}`;
   const sha = pr.headRefOid;
 
+  progress("merge-gate: checks: reading check runs");
   const compare = gh.json(["api", `${api}/compare/${pr.baseRefName}...${sha}`]);
   const headDate = gh.json(["api", `${api}/commits/${sha}`]).commit.committer.date;
   const checks = pages(gh, `${api}/commits/${sha}/check-runs?per_page=100`).flatMap((p) => p.check_runs ?? []);
@@ -295,6 +296,8 @@ export function gather({ gh, number, repo, config }) {
   const steps = {};
   const required = new Set((config.requiredChecks ?? []).filter((n) => n !== config.gateJob));
   const jobsByRun = new Map();
+  const logRuns = checks.filter((r) => r.name !== config.gateJob && r.status === "completed" && r.app?.slug === "github-actions" && r.conclusion !== "skipped");
+  progress(noLogs ? "merge-gate: CI logs: skipped (--no-logs)" : `merge-gate: CI logs: reading ${logRuns.length} job log(s)`);
   for (const run of checks) {
     if (run.name === config.gateJob || run.status !== "completed") continue;
     if (run.app?.slug === "github-actions" && run.conclusion !== "skipped" && required.has(run.name)) {
@@ -306,7 +309,7 @@ export function gather({ gh, number, repo, config }) {
         jobsByRun.set(link[1], group);
       }
     }
-    if (run.app?.slug === "github-actions" && run.conclusion !== "skipped") {
+    if (!noLogs && run.app?.slug === "github-actions" && run.conclusion !== "skipped") {
       try {
         logs[run.id] = gh.text(["api", `${api}/actions/jobs/${run.id}/logs`]);
       } catch (e) {
@@ -328,18 +331,20 @@ export function gather({ gh, number, repo, config }) {
     }
   }
 
+  progress("merge-gate: threads: reading review threads");
   const data = gh.graphql(THREADS_QUERY, { owner, name, number: Number(number) });
   const rt = data?.repository?.pullRequest?.reviewThreads ?? {};
   const threads = rt.nodes ?? [];
+  progress("merge-gate: verdicts: reading reviews and comments");
   const reviews = pages(gh, `${api}/pulls/${number}/reviews?per_page=100`);
   const comments = pages(gh, `${api}/issues/${number}/comments?per_page=100`);
 
   return { pr, compare, headDate, checks, logs, annotations, steps, threads, threadsTruncated: !!rt.pageInfo?.hasNextPage, reviews, comments };
 }
 
-export function check({ gh, number, repo, config, settings, now = Date.now() }) {
+export function check({ gh, number, repo, config, settings, now = Date.now(), noLogs = false, progress = () => {} }) {
   if (!config) return evaluate({ pr: null, config: null });
-  return evaluate({ ...gather({ gh, number, repo, config }), config, settings, now });
+  return evaluate({ ...gather({ gh, number, repo, config, noLogs, progress }), config, settings, now, noLogs });
 }
 
 const sleep = (t) => new Promise((r) => setTimeout(r, t));
@@ -349,14 +354,14 @@ export async function main(argv, deps = {}) {
   try {
     ({ values } = parseArgs({
       args: argv,
-      options: { pr: { type: "string" }, repo: { type: "string" }, json: { type: "boolean" }, wait: { type: "string" } },
+      options: { pr: { type: "string" }, repo: { type: "string" }, json: { type: "boolean" }, wait: { type: "string" }, "no-logs": { type: "boolean" } },
     }));
   } catch (e) {
     process.stderr.write(`${e.message}\n`);
     return EXIT.USAGE;
   }
   if (!/^[1-9]\d*$/.test(values.pr ?? "")) {
-    process.stderr.write("Usage: merge-gate --pr <number> [--repo owner/name] [--json] [--wait <minutes>]\n");
+    process.stderr.write("Usage: merge-gate --pr <number> [--repo owner/name] [--json] [--wait <minutes>] [--no-logs]\n");
     return EXIT.USAGE;
   }
   const waitMin = values.wait === undefined ? 0 : Number(values.wait);
@@ -368,13 +373,15 @@ export async function main(argv, deps = {}) {
   const gh = deps.gh ?? makeGh();
   const nowFn = deps.now ?? Date.now;
   const nap = deps.sleep ?? sleep;
+  const noLogs = !!values["no-logs"];
+  const progress = deps.progress ?? ((line) => process.stderr.write(`${line}\n`));
   const config = values.repo ? fetchBaseConfig({ gh, number: values.pr, repo: values.repo }) : repoConfig(repoRoot());
   const settings = userSettings();
   const started = nowFn();
 
   let result;
   for (;;) {
-    result = check({ gh, number: values.pr, repo: values.repo, config, settings, now: nowFn() });
+    result = check({ gh, number: values.pr, repo: values.repo, config, settings, now: nowFn(), noLogs, progress });
     if (result.status !== "unfinished" || nowFn() - started >= waitMin * MIN) break;
     process.stderr.write(`still waiting (${result.reasons.length} open): next look in ${POLL_MS / 1000} s\n`);
     await nap(POLL_MS);

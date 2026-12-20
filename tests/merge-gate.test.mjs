@@ -474,6 +474,48 @@ test("fetch layer: fills every input from gh and the result is ready", () => {
   assert.ok(calls.some((c) => c.startsWith("api graphql")));
 });
 
+test("progress lines name each step on stderr", async () => {
+  await inTempRepo(good().config, async () => {
+    const r = await capture(() => main(["--pr", "7"], { gh: fakeGh().gh, now: () => NOW }));
+    assert.equal(r.code, 0, r.out);
+    const lines = r.err.split("\n").filter(Boolean);
+    for (const step of ["checks", "CI logs", "threads", "verdicts"]) {
+      assert.ok(lines.some((l) => l.includes(step)), `expected a progress line for ${step}, got: ${JSON.stringify(lines)}`);
+    }
+    assert.ok(!r.out.includes("CI logs"), "progress lines must not go to stdout");
+  });
+});
+
+test("fetch layer: --no-logs makes no log call and a failing check still blocks with logs not read", () => {
+  const checks = [run(1, "test"), run(2, "lint", { conclusion: "failure" })];
+  const key = `api --paginate repos/owner/repo/commits/${SHA}/check-runs?per_page=100`;
+  const { gh, calls } = fakeGh({ [key]: JSON.stringify({ total_count: 2, check_runs: checks }) });
+  const r = check({ gh, number: 7, config: good().config, settings: {}, now: NOW, noLogs: true });
+  assert.equal(r.status, "blocked");
+  assert.ok(!calls.some((c) => c.includes("/logs")), `expected no log calls, got: ${JSON.stringify(calls)}`);
+  has(r, '"lint" failure');
+  has(r, "logs not read");
+});
+
+test("evaluate with noLogs skips log rules while a failing check still blocks with logs not read", () => {
+  assert.equal(evaluate(good({ logs: {}, noLogs: true })).status, "ready");
+  const failed = evaluate(good({ logs: {}, noLogs: true, checks: [run(1, "test"), run(2, "lint", { conclusion: "failure" })] }));
+  assert.equal(failed.status, "blocked");
+  has(failed, "logs not read");
+});
+
+test("main: --no-logs skips log calls and blocks a failed check with logs not read", async () => {
+  await inTempRepo(good().config, async () => {
+    const key = `api --paginate repos/owner/repo/commits/${SHA}/check-runs?per_page=100`;
+    const checks = [run(1, "test"), run(2, "lint", { conclusion: "failure" })];
+    const { gh, calls } = fakeGh({ [key]: JSON.stringify({ total_count: 2, check_runs: checks }) });
+    const r = await capture(() => main(["--pr", "7", "--no-logs"], { gh, now: () => NOW }));
+    assert.equal(r.code, 1);
+    assert.ok(!calls.some((c) => c.includes("/logs")));
+    assert.match(r.out, /logs not read/);
+  });
+});
+
 test("fetch layer: an unreadable log becomes a block with a next step", () => {
   const { gh } = fakeGh({ "api repos/owner/repo/actions/jobs/1/logs": new Error("HTTP 403: Resource not accessible") });
   const r = check({ gh, number: 7, config: good().config, settings: {}, now: NOW });
@@ -569,12 +611,16 @@ async function inTempFolder(fn) {
 
 async function capture(fn) {
   const write = process.stdout.write.bind(process.stdout);
+  const writeErr = process.stderr.write.bind(process.stderr);
   let out = "";
+  let err = "";
   process.stdout.write = (s) => ((out += s), true);
+  process.stderr.write = (s) => ((err += s), true);
   try {
-    return { code: await fn(), out };
+    return { code: await fn(), out, err };
   } finally {
     process.stdout.write = write;
+    process.stderr.write = writeErr;
   }
 }
 
