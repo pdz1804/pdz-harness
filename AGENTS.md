@@ -30,7 +30,7 @@ Node 22 or later. No packages: scripts use Node's built-in modules only (decisio
 | What we build | `docs/specs/` |
 | How and when | `plans/vX.Y.Z/` |
 | How it fits together | `docs/architecture/` |
-| Guides to this repo and its dependencies | none yet: `docs/guides/` is created with the first guide |
+| Guides to this repo and its dependencies | none yet: created with the first guide |
 | What each release gave | `docs/releases/` and `CHANGELOG.md` |
 
 ## Rules
