@@ -1,0 +1,15 @@
+#!/bin/sh
+# Fast pre-push tier: run only the tests of the files this branch changed.
+# The full suite stays in CI, so a push does not block a worker for many minutes.
+unset $(git rev-parse --local-env-vars)
+
+base=$(git merge-base HEAD origin/main 2>/dev/null || git merge-base HEAD main 2>/dev/null)
+[ -n "$base" ] || base=HEAD
+changed=$(git diff --name-only --diff-filter=ACMR "$base..HEAD")
+[ -n "$changed" ] || exit 0
+
+# Replace this placeholder with the repo's changed-file test command.
+# Examples: node --test $changed
+#           pnpm exec vitest related $changed --run
+#           uv run pytest $changed
+<changed-file test command> $changed

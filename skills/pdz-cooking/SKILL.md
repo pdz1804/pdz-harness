@@ -101,7 +101,7 @@ Done when the verdict is `ready` for the current commit.
 
 ### 7. Pull request
 
-1. Push the branch.
+1. Push the branch. Push detached with the output in a log file and poll that log until the process exits: a slow pre-push hook must not block a worker in the foreground. See [the detached push recipe](references/headless-workers.md#detached-push). Where the repo installed pdz-setup's fast pre-push tier, the hook runs only the tests of changed files; CI runs the full suite.
 2. Open the pull request with the repo's template (`.github/pull_request_template.md`), or with [the default body](assets/pr-body.md) when the repo has none.
 3. Fill every section with facts from stages 5 and 6. In `github` mode the body says `Closes #<n>`; the merge gate refuses without it. In `files` mode it has no closing line, and the pull request never edits `plans/<release>/plan.md`.
 4. Then post the review from stage 6 on the pull request (pdz-reviewing does this with `pdz post-review`), so the verdict is attached to the commit.
