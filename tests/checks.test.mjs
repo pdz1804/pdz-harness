@@ -171,17 +171,6 @@ test("pdz-setup's copy of the repo standard matches the spec", async () => {
   assert.equal(copy.replace(/^<!--.*-->\r?\n/, ""), spec, "run: cp docs/specs/0002-repo-standard.md and re-add the first line");
 });
 
-test("the status workflow in this repo is the copy pdz-setup hands out", () => {
-  const repo = readFileSync(new URL("../.github/workflows/clear-status.yml", import.meta.url), "utf8");
-  const asset = readFileSync(new URL("../skills/pdz-setup/assets/clear-status.yml", import.meta.url), "utf8");
-  assert.equal(asset, repo, "run: cp .github/workflows/clear-status.yml skills/pdz-setup/assets/");
-  for (const name of ["status.yml", "status-signal.yml"]) {
-    const checkedIn = readFileSync(new URL(`../.github/workflows/${name}`, import.meta.url), "utf8");
-    const handedOut = readFileSync(new URL(`../skills/pdz-setup/assets/${name}`, import.meta.url), "utf8");
-    assert.equal(handedOut, checkedIn, `run: cp .github/workflows/${name} skills/pdz-setup/assets/`);
-  }
-});
-
 test("each status workflow matches its pdz-setup asset byte for byte", () => {
   for (const name of ["status.yml", "status-signal.yml", "clear-status.yml"]) {
     const repoPath = `.github/workflows/${name}`;
