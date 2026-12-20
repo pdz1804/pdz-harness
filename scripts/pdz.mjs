@@ -9,6 +9,7 @@ const COMMANDS = {
   page: "Build a reading page from Markdown, or check a page in light, dark and phone width",
   "post-review": "Post a review with line comments to a pull request",
   "private-check": "Refuse secrets, home folders and private words",
+  "release-notes": "Print a release notes body without front matter and with tag links",
   "repo-check": "List what a repo is missing from the standard",
   "skill-check": "Check skill names, sizes, links and action owners",
   track: "Report and check a plan's task state from files and git, or track it as GitHub issues, milestones and a board; publish writes the state table to a milestone",
