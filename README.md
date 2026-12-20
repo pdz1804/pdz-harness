@@ -78,7 +78,7 @@ Then fill in `~/.pdz/settings.json`:
 | `improve` | `exemplars` (default `false`) lets `mine` keep short redacted examples of your own prompts; `sinceDays` (default 90) is how far back it reads |
 | `decider` | the agent that settles open choices for you, such as `a fresh agent on the strongest model`. Empty means the lead asks you. Each choice is logged in `docs/decisions/log.md` |
 | `ownerLogin` | your GitHub login; `pdz approvals check` refuses a standing approval made in any other name |
-| `standingApprovals` | entries `{id, approvedBy, scope, repo, expires, note}` the owner pre-approves for `release` or `login` steps; write them only with `pdz approvals add` in your own terminal, and the lead cites the id `pdz approvals check` returns |
+| `standingApprovals` | entries `{id, approvedBy, scope, repo, expires, note}` the owner pre-approves for `release` or `login` steps; `scope` is stored as a list such as `["release"]`; write entries only with `pdz approvals add` in your own terminal, and the lead cites the id `pdz approvals check` returns |
 
 ## Where work is tracked
 
