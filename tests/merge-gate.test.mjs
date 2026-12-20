@@ -1034,6 +1034,28 @@ test("red CI on the head refuses the carry and blocks the check", () => {
   assert.equal(r.carried, undefined);
 });
 
+test("pending CI on the head leaves a carried verdict unfinished instead of blocked", () => {
+  const checks = JSON.stringify({ total_count: 3, check_runs: [run(1, "test", { status: "in_progress", conclusion: null }), run(2, "lint"), run(3, "gate")] });
+  const { gh } = fakeGh(carryTable({ [CARRY_CHECKS]: checks }));
+  const r = check({ gh, number: 7, config: carryConfig(), settings: {}, now: NOW });
+  assert.equal(r.status, "unfinished", JSON.stringify(r.reasons));
+  has(r, '"test" is still running');
+  assert.ok(!r.reasons.some((x) => x.includes("older commit")), `a pending check must not refuse the carry: ${JSON.stringify(r.reasons)}`);
+  assert.ok(!r.reasons.some((x) => x.includes("required checks are not green")), JSON.stringify(r.reasons));
+  assert.equal(r.carried, undefined);
+});
+
+test("a failed required check refuses the carry and blocks while another check is still running", () => {
+  const checks = JSON.stringify({ total_count: 3, check_runs: [run(1, "test", { status: "in_progress", conclusion: null }), run(2, "lint", { conclusion: "failure" }), run(3, "gate")] });
+  const { gh } = fakeGh(carryTable({ [CARRY_CHECKS]: checks }));
+  const r = check({ gh, number: 7, config: carryConfig(), settings: {}, now: NOW });
+  assert.equal(r.status, "blocked", JSON.stringify(r.reasons));
+  has(r, '"lint" failure');
+  has(r, "older commit");
+  has(r, "required checks are not green");
+  assert.equal(r.carried, undefined);
+});
+
 test("the review bot still must be asked after the head commit and answer for the head", () => {
   const settings = { reviewBot: BOT };
   const config = carryConfig({ reviewBot: true });

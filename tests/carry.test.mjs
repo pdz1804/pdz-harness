@@ -221,7 +221,7 @@ test("a verdict that does not say reviewer=agent refuses", () => {
 });
 
 test("required checks that are not green on the head refuse the carry", () => {
-  refused(judgeCarry(oneMerge({ checksGreen: false })), /required checks are not green/);
+  refused(judgeCarry(oneMerge({ checksRefuse: true })), /required checks are not green/);
 });
 
 test("a missing or failed compare with the head refuses the carry", () => {

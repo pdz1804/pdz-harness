@@ -52,13 +52,13 @@ function filesOf(compare, label, baseRefName) {
 }
 
 // Pure: the merge gate fetched every compare answer already, so a carry can be judged without network.
-export function judgeCarry({ headSha, baseRefName = "base", verdict, checksGreen = true, compareJtoH, compareBaseToH, compareBaseToJ, parentCompares = {} }) {
+export function judgeCarry({ headSha, baseRefName = "base", verdict, checksRefuse = false, compareJtoH, compareBaseToH, compareBaseToJ, parentCompares = {} }) {
   const head = String(headSha ?? "").toLowerCase();
   const judged = String(verdict?.sha ?? "").toLowerCase();
   if (!/^[0-9a-f]{40}$/.test(head) || !/^[0-9a-f]{40}$/.test(judged)) return { ok: false, reason: "the verdict does not name a full commit sha: a new verdict is needed" };
   if (verdict?.reviewer !== "agent") return { ok: false, reason: `the verdict says reviewer=${verdict?.reviewer ?? "none"}, not agent: a new verdict is needed` };
   if (verdict?.verdict !== "ready") return { ok: false, reason: `the verdict on ${short(judged)} is ${verdict?.verdict}, not ready: a new verdict is needed` };
-  if (!checksGreen) return { ok: false, reason: `the required checks are not green on head ${short(head)}: a new verdict is needed` };
+  if (checksRefuse) return { ok: false, reason: `the required checks are not green on head ${short(head)}: a new verdict is needed` };
   if (judged === head) return { ok: false, reason: "the verdict is for the head commit itself, not an older commit" };
 
   if (!compareJtoH || typeof compareJtoH !== "object" || compareJtoH.error) {

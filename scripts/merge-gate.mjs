@@ -243,7 +243,10 @@ export function evaluate({ pr, compare, carry = null, checks = [], logs = {}, an
   }
   const olderBlock = (who, found) => block(`${who} verdict is for an older commit ${found.sha.slice(0, 7)}: ask for a new one on ${sha.slice(0, 7)}`);
   const checkPasses = (run) => run.status === "completed" && (run.conclusion === "success" || run.conclusion === "neutral" || (run.conclusion === "skipped" && !!skippable[run.name]));
-  const requiredChecksGreen = required.length > 0 && required.every((name) => runs.some((run) => run.name === name && checkPasses(run))) && runs.every(checkPasses);
+  const missingRequired = required.filter((name) => !runs.some((run) => run.name === name));
+  const checksPending = runs.some((run) => run.status !== "completed") || missingRequired.some((name) => nowMs - headMs < MISSING_CHECK_MINUTES * MIN);
+  // A pending check leaves the result unfinished so --wait can poll; only a settled failure or a missing check refuses the carry.
+  const checksRefuse = required.length === 0 || missingRequired.some((name) => nowMs - headMs >= MISSING_CHECK_MINUTES * MIN) || runs.some((run) => run.status === "completed" && !checkPasses(run));
   let carried = null;
   const judgeAgent = (found, where) => {
     if (found.sha === sha) return judge("agent", found, where);
@@ -252,7 +255,7 @@ export function evaluate({ pr, compare, carry = null, checks = [], logs = {}, an
       headSha: sha,
       baseRefName: pr.baseRefName,
       verdict: found,
-      checksGreen: requiredChecksGreen,
+      checksRefuse,
       compareJtoH: carry?.ahead,
       compareBaseToH: compare,
       compareBaseToJ: carry?.baseToVerdict,
@@ -263,7 +266,7 @@ export function evaluate({ pr, compare, carry = null, checks = [], logs = {}, an
       block(result.reason);
       return;
     }
-    carried = `verdict carried from ${found.sha} over ${result.merges} base merge${result.merges === 1 ? "" : "s"}`;
+    if (!checksPending) carried = `verdict carried from ${found.sha} over ${result.merges} base merge${result.merges === 1 ? "" : "s"}`;
   };
   const agent = valid.sort((a, b) => b.at - a.at)[0];
   if (!agent) {
