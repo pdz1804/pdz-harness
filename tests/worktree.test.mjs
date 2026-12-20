@@ -103,8 +103,48 @@ test("create refuses when the base cannot be fetched", () => {
   const res = createWorktree({ cwd: work, task: "no-base", base: "nope", root: rootDir });
   assert.equal(res.status, "blocked");
   assert.match(res.title, /Could not fetch origin\/nope/);
+  assert.match(res.title, /--no-fetch/);
   assert.equal(registry().some((e) => e.task === "no-base"), false);
   assert.equal(existsSync(join(rootDir, "no-base")), false);
+});
+
+test("create names the missing origin and works from the local base with no-fetch", () => {
+  const local = join(tmp, "local-only");
+  mkdirSync(local);
+  git(local, "init", "-q", "-b", "main");
+  git(local, "config", "user.name", "Test");
+  git(local, "config", "user.email", "test@example.com");
+  git(local, "config", "commit.gpgsign", "false");
+  commit(local, "README.md", "local\n", "init");
+
+  const refused = createWorktree({ cwd: local, task: "local-only", root: rootDir });
+  assert.equal(refused.status, "blocked");
+  const reason = `${refused.title}\n${(refused.reasons ?? []).join("\n")}`;
+  assert.match(reason, /no "origin" remote/);
+  assert.match(reason, /--no-fetch/);
+  assert.equal(registry().some((e) => e.task === "local-only"), false);
+
+  const made = createWorktree({ cwd: local, task: "local-only", root: rootDir, noFetch: true });
+  assert.equal(made.status, "ok", JSON.stringify(made));
+  assert.match((made.lines ?? []).join("\n"), /stale/i);
+  assert.equal(git(made.path, "branch", "--show-current"), "task/local-only");
+  assert.ok(existsSync(join(made.path, "README.md")));
+  const done = removeWorktree({ cwd: local, task: "local-only", isMerged: merged, safeIgnored: [], retries: 2, retryMs: 50 });
+  assert.equal(done.status, "ok", JSON.stringify(done));
+});
+
+test("no-fetch branches from the local base and warns it may be stale", () => {
+  commit(other, "later.txt", "later\n", "commit after clone");
+  git(other, "push", "-q", "origin", "main");
+  const res = createWorktree({ cwd: work, task: "no-fetch-local", root: rootDir, noFetch: true });
+  assert.equal(res.status, "ok", JSON.stringify(res));
+  assert.match((res.lines ?? []).join("\n"), /stale/i);
+  assert.equal(existsSync(join(res.path, "later.txt")), false, "local main was not fetched");
+  assert.equal(remove("no-fetch-local").status, "ok");
+
+  const fresh = make("fetched-base");
+  assert.ok(existsSync(join(fresh.path, "later.txt")));
+  assert.equal(remove("fetched-base").status, "ok");
 });
 
 test("list shows entries of this repo and marks a missing folder", () => {

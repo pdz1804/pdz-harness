@@ -61,7 +61,7 @@ function defaultRoot(commonDir) {
 const usage = (title) => ({ status: "usage", title, reasons: [title] });
 const blocked = (title, reasons = [title]) => ({ status: "blocked", title, reasons });
 
-export function createWorktree({ cwd = process.cwd(), task, base = "main", root } = {}) {
+export function createWorktree({ cwd = process.cwd(), task, base = "main", root, noFetch = false } = {}) {
   if (!TASK_RE.test(task ?? "")) {
     return usage("Task name must be lowercase letters, digits and dashes, 1 to 41 characters, starting with a letter or digit.");
   }
@@ -72,11 +72,20 @@ export function createWorktree({ cwd = process.cwd(), task, base = "main", root 
   }
 
   // A stale base would hide other people's work and cause conflicts later.
-  const fetch = git(main, ["fetch", "origin", base]);
-  if (fetch.code !== 0) {
-    return blocked(`Could not fetch origin/${base}, so no worktree was made. Check the network and the base name, then try again.`, [
-      (fetch.err || fetch.out).trim(),
-    ]);
+  if (!noFetch) {
+    const remote = git(main, ["remote", "get-url", "origin"]);
+    if (remote.code !== 0) {
+      return blocked(
+        `This repo has no "origin" remote, so ${base} cannot be fetched. Run create again with --no-fetch to branch from local ${base} (it may be stale), or add an origin remote.`,
+      );
+    }
+    const fetch = git(main, ["fetch", "origin", base]);
+    if (fetch.code !== 0) {
+      return blocked(
+        `Could not fetch origin/${base}, so no worktree was made. Check the network and the base name, or use --no-fetch to branch from local ${base} (it may be stale), then try again.`,
+        [(fetch.err || fetch.out).trim()],
+      );
+    }
   }
 
   const rootDir = resolve(root || defaultRoot(common));
@@ -85,15 +94,17 @@ export function createWorktree({ cwd = process.cwd(), task, base = "main", root 
   if (existsSync(target)) return blocked(`${target} already exists. Pick another task name or remove that folder.`);
   mkdirSync(rootDir, { recursive: true });
 
-  const add = git(main, ["worktree", "add", "-b", branch, target, `origin/${base}`]);
-  if (add.code !== 0) return blocked(`git could not add the worktree for "${task}".`, [(add.err || add.out).trim()]);
+  const start = noFetch ? base : `origin/${base}`;
+  const add = git(main, ["worktree", "add", "-b", branch, target, start]);
+  if (add.code !== 0) return blocked(`git could not add the worktree for "${task}" from ${start}.`, [(add.err || add.out).trim()]);
   if (process.platform === "win32") git(target, ["config", "core.longpaths", "true"]);
   // Locking keeps `git worktree prune` and other tools from dropping a folder that is only on a disconnected drive.
   git(main, ["worktree", "lock", "--reason", `pdz task ${task}`, target]);
 
   const entry = { task, path: real(target), repo: common, branch, base, createdAt: new Date().toISOString(), root: real(rootDir) };
   writeRegistry([...readRegistry(), entry]);
-  return { status: "ok", title: `worktree ready: ${entry.path}`, task, path: entry.path, branch, base };
+  const lines = noFetch ? [`Branch made from local ${base} without fetching; it may be stale. Update it before opening the pull request.`] : [];
+  return { status: "ok", title: `worktree ready: ${entry.path}`, task, path: entry.path, branch, base, lines };
 }
 
 export function listWorktrees({ cwd = process.cwd() } = {}) {
@@ -655,15 +666,16 @@ export async function main(argv) {
       base: { type: "string", default: "main" },
       root: { type: "string" },
       "dry-run": { type: "boolean" },
+      "no-fetch": { type: "boolean" },
       json: { type: "boolean" },
     },
   });
   const [sub, task] = positionals;
   let result;
-  if (sub === "create") result = createWorktree({ task, base: values.base, root: values.root });
+  if (sub === "create") result = createWorktree({ task, base: values.base, root: values.root, noFetch: values["no-fetch"] });
   else if (sub === "list") result = listWorktrees();
   else if (sub === "remove") result = removeWorktree({ task, dryRun: values["dry-run"] });
-  else result = usage("Usage: worktree create <task> [--base main] [--root <dir>] | list | remove <task> [--dry-run]");
+  else result = usage("Usage: worktree create <task> [--base main] [--root <dir>] [--no-fetch] | list | remove <task> [--dry-run]");
   print(result, values.json);
   return result.status === "ok" ? EXIT.OK : result.status === "usage" ? EXIT.USAGE : EXIT.BLOCKED;
 }
