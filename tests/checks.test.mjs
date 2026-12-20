@@ -1,9 +1,9 @@
 import "./git-env.mjs";
 import assert from "node:assert/strict";
-import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import { checkMessage } from "../scripts/commit-msg.mjs";
@@ -179,6 +179,78 @@ test("each status workflow matches its pdz-setup asset byte for byte", () => {
     const asset = readFileSync(new URL(`../${assetPath}`, import.meta.url));
     assert.ok(asset.equals(repo), `${assetPath} differs from ${repoPath}: run cp ${repoPath} ${assetPath}`);
   }
+});
+
+function shCommand() {
+  if (process.platform !== "win32") return "sh";
+  const execPath = spawnSync("git", ["--exec-path"], { encoding: "utf8" }).stdout.trim();
+  for (const rel of ["../../../bin/sh.exe", "../../../usr/bin/sh.exe"]) {
+    const candidate = resolve(execPath, rel);
+    if (existsSync(candidate)) return candidate;
+  }
+  return "sh";
+}
+
+function installPrePush(dir) {
+  const log = join(dir, "calls.log");
+  const stub = join(dir, "stub.mjs");
+  writeFileSync(stub, `import { appendFileSync } from "node:fs";\nappendFileSync(${JSON.stringify(log)}, process.argv.slice(2).map((a) => a + "\\n").join(""));\n`);
+  const quoted = (p) => `"${p.replaceAll("\\", "/")}"`;
+  const asset = readFileSync(new URL("../skills/pdz-setup/assets/pre-push", import.meta.url), "utf8");
+  mkdirSync(join(dir, ".githooks"), { recursive: true });
+  writeFileSync(join(dir, ".githooks", "pre-push"), asset.replace("<changed-file test command>", `${quoted(process.execPath)} ${quoted(stub)}`));
+  return { dir, log };
+}
+
+function prePushRepo(baseBranch = "main", remote = "origin") {
+  const dir = tempRepo({ "keep.txt": "one\n", "old.txt": "old\n" });
+  gitIn(dir, ["add", "."]);
+  gitIn(dir, ["commit", "-q", "-m", "base"]);
+  const base = gitIn(dir, ["rev-parse", "HEAD"]);
+  gitIn(dir, ["update-ref", `refs/remotes/${remote}/${baseBranch}`, base]);
+  gitIn(dir, ["symbolic-ref", `refs/remotes/${remote}/HEAD`, `refs/remotes/${remote}/${baseBranch}`]);
+  return installPrePush(dir);
+}
+
+function runPrePush({ dir }, remote = "origin") {
+  return spawnSync(shCommand(), [join(dir, ".githooks", "pre-push"), remote, ""], { cwd: dir, encoding: "utf8" });
+}
+
+test("the fast pre-push hook refuses an unknown base, skips deletions and tests changed files", () => {
+  const noBase = tempRepo({ "keep.txt": "one\n" });
+  gitIn(noBase, ["add", "."]);
+  gitIn(noBase, ["commit", "-q", "-m", "base"]);
+  const noBaseHook = installPrePush(noBase);
+  writeFileSync(join(noBase, "keep.txt"), "two\n");
+  gitIn(noBase, ["add", "."]);
+  gitIn(noBase, ["commit", "-q", "-m", "change"]);
+  const refused = runPrePush(noBaseHook);
+  assert.notEqual(refused.status, 0);
+  assert.match(refused.stderr, /set-head/);
+  assert.equal(existsSync(noBaseHook.log), false);
+
+  const deleted = prePushRepo();
+  gitIn(deleted.dir, ["rm", "-q", "old.txt"]);
+  gitIn(deleted.dir, ["commit", "-q", "-m", "drop old"]);
+  const dropped = runPrePush(deleted);
+  assert.equal(dropped.status, 0, dropped.stderr);
+  assert.equal(existsSync(deleted.log), false);
+
+  const changed = prePushRepo();
+  writeFileSync(join(changed.dir, "src.mjs"), "export const x = 1;\n");
+  gitIn(changed.dir, ["add", "src.mjs"]);
+  gitIn(changed.dir, ["commit", "-q", "-m", "add src"]);
+  const ran = runPrePush(changed);
+  assert.equal(ran.status, 0, ran.stderr);
+  assert.equal(readFileSync(changed.log, "utf8").trim(), "src.mjs");
+
+  const otherRemote = prePushRepo("trunk", "upstream");
+  writeFileSync(join(otherRemote.dir, "keep.txt"), "two\n");
+  gitIn(otherRemote.dir, ["add", "keep.txt"]);
+  gitIn(otherRemote.dir, ["commit", "-q", "-m", "change keep"]);
+  const ranOther = runPrePush(otherRemote, "upstream");
+  assert.equal(ranOther.status, 0, ranOther.stderr);
+  assert.equal(readFileSync(otherRemote.log, "utf8").trim(), "keep.txt");
 });
 
 const workflow = (name) => readFileSync(new URL(`../.github/workflows/${name}.yml`, import.meta.url), "utf8").replaceAll("\r\n", "\n");
