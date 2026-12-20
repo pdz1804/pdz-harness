@@ -766,7 +766,7 @@ test("the github tracker accepts Refs and Part of in the body, and closing keywo
 });
 
 test("the github tracker refuses a bare number, a cross-repository link and a link in code", () => {
-  for (const body of ["#3", "see #3", "Refs other/repo#3", "Part of other/repo#3", "Refs https://github.com/other/repo/issues/3", "`Refs #3`", "```\nRefs #3\n```", "~~~\nPart of #3\n~~~"]) {
+  for (const body of ["#3", "see #3", "Refs other/repo#3", "Part of other/repo#3", "Refs https://github.com/other/repo/issues/3", "`Refs #3`", "`\nRefs #3\n`", "``\nPart of #3\n``", "```\nRefs #3\n```", "~~~\nPart of #3\n~~~"]) {
     const r = bodyLinked(body);
     assert.equal(r.status, "blocked", body);
     has(r, "no linked issue");
