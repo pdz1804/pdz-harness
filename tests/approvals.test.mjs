@@ -96,22 +96,29 @@ test("approvals check refuses settings without an owner login", async () => {
 
 test("approvals check refuses an empty scope list", async () => {
   const res = await check(settingsWith({ standingApprovals: [entry({ scope: [] })] }));
-  blockedWith(res, /scope/);
+  blockedWith(res, /scope must be a non-empty list/);
 });
 
 test("approvals check refuses a wildcard scope", async () => {
   const res = await check(settingsWith({ standingApprovals: [entry({ scope: ["*"] })] }));
-  blockedWith(res, /scope/);
+  blockedWith(res, /scope must list only release or login/);
 });
 
 test("approvals check refuses a scope outside the enumerated ones", async () => {
   const res = await check(settingsWith({ standingApprovals: [entry({ scope: ["deploy"] })] }));
-  blockedWith(res, /scope/);
+  blockedWith(res, /scope must list only release or login/);
+});
+
+test("approvals check refuses an entry listing the requested scope with an unknown or wildcard scope", async () => {
+  for (const scope of [["release", "deploy"], ["release", "*"]]) {
+    const res = await check(settingsWith({ standingApprovals: [entry({ scope })] }));
+    blockedWith(res, /scope must list only release or login/);
+  }
 });
 
 test("approvals check refuses a requested scope outside the enumerated ones", async () => {
   const res = await check(settingsWith(), { scope: "deploy" });
-  blockedWith(res, /scope/);
+  blockedWith(res, /requested scope must be one of release, login/);
 });
 
 test("approvals check refuses an entry whose scope lacks the requested one", async () => {
