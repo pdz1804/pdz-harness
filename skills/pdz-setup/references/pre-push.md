@@ -11,7 +11,7 @@ Copy [the fast pre-push hook](../assets/pre-push) to `.githooks/pre-push` (or th
    - Node with the built-in runner: filter `$changed` to the test files it runs, for example `node --test $(echo "$changed" | grep -E '\.test\.mjs$')`
    - Python with pytest: `uv run pytest $changed`
 2. Keep the types or lint steps that already ran on pre-push when they fit within the limit.
-3. The hook compares the branch head with the merge base of `origin/main` (or `main`), so it runs tests only for files changed on this branch. Renames and deletions are skipped (`--diff-filter=ACMR`).
+3. The hook compares the branch head with the merge base of the remote's default branch (`<remote>/HEAD`), so it runs tests only for files changed on this branch. Renames and deletions are skipped (`--diff-filter=ACMR`). When no base branch is found, the hook refuses the push and prints the `git remote set-head` command that sets it.
 4. Leave the full suite in CI on every pull request and on main. The fast tier moves when the full suite runs, not whether it runs.
 
 ## Full tier
