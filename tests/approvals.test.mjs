@@ -224,3 +224,28 @@ test("approvals list prints each entry and whether it is live or expired", async
   assert.match(res.out, /sa-1.*live/);
   assert.match(res.out, /sa-old.*expired/);
 });
+
+test("approvals list marks an entry invalid when check would refuse it", async () => {
+  const settings = settingsWith({
+    standingApprovals: [
+      entry({ id: "sa-wrong", approvedBy: "someone-else" }),
+      entry({ id: "sa-extra", extra: true }),
+      entry({ id: "sa-mixed", scope: ["release", "deploy"] }),
+      entry({ id: "sa-far", expires: "2027-06-01" }),
+    ],
+  });
+  const res = await run(settings, ["list"]);
+  assert.equal(res.code, 0);
+  for (const id of ["sa-wrong", "sa-extra", "sa-mixed", "sa-far"]) {
+    assert.match(res.out, new RegExp(`${id}.*invalid`));
+  }
+  assert.doesNotMatch(res.out, /live/);
+  blockedWith(await check(settings), /ownerLogin/);
+});
+
+test("approvals list marks entries invalid when settings have no owner login", async () => {
+  const res = await run({ standingApprovals: [entry()] }, ["list"]);
+  assert.equal(res.code, 0);
+  assert.match(res.out, /sa-1.*invalid.*no ownerLogin/);
+  assert.doesNotMatch(res.out, /live/);
+});

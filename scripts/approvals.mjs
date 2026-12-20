@@ -3,32 +3,37 @@ import { mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { EXIT, print, runMain } from "./lib/cli.mjs";
-import { APPROVAL_SCOPES, pdzHome, standingApproval, userSettings } from "./lib/settings.mjs";
-
-const REPO = /^[\w.-]+\/[\w.-]+$/;
-const DATE = /^\d{4}-\d{2}-\d{2}$/;
-const DAY_MS = 86_400_000;
+import {
+  APPROVAL_DAY_MS,
+  APPROVAL_REPO,
+  APPROVAL_SCOPES,
+  approvalDay,
+  approvalEntryProblems,
+  approvalMs,
+  approvalOwner,
+  pdzHome,
+  standingApproval,
+  userSettings,
+} from "./lib/settings.mjs";
 
 const USAGE =
   "Usage: approvals add --scope <release|login> --repo <owner/name> --expires <YYYY-MM-DD> [--note <text>] | list | check --scope <release|login> --repo <owner/name>";
 
-const dayMs = (value) => {
-  if (typeof value !== "string" || !DATE.test(value)) return null;
-  const ms = Date.parse(`${value}T00:00:00Z`);
-  return Number.isNaN(ms) || new Date(ms).toISOString().slice(0, 10) !== value ? null : ms;
-};
-
 export function listApprovals(settings, { now = Date.now() } = {}) {
   const entries = Array.isArray(settings?.standingApprovals) ? settings.standingApprovals : [];
-  const nowMs = now instanceof Date ? now.getTime() : typeof now === "string" ? Date.parse(now) : now;
-  const today = Math.floor(nowMs / DAY_MS) * DAY_MS;
+  const nowMs = approvalMs(now);
+  const today = Math.floor(nowMs / APPROVAL_DAY_MS) * APPROVAL_DAY_MS;
+  const owner = approvalOwner(settings, "ownerLogin");
+  const decider = approvalOwner(settings, "decider");
   const lines = entries.map((e) => {
-    if (!e || typeof e !== "object") return JSON.stringify(e);
+    if (!e || typeof e !== "object" || Array.isArray(e)) return `${JSON.stringify(e)}  invalid  must be an object`;
     const scope = Array.isArray(e.scope) ? e.scope.join(",") : String(e.scope);
     const expires = typeof e.expires === "string" ? e.expires : "";
-    const day = dayMs(expires);
-    const state = day === null ? "invalid" : day < today ? "expired" : "live";
-    return `${e.id ?? "?"}  ${scope}  ${e.repo ?? "?"}  ${expires || "?"}  ${e.note ?? ""}  ${state}`;
+    const problems = approvalEntryProblems(e, { owner, decider, today });
+    if (!owner) problems.push("settings have no ownerLogin");
+    const state = problems.length ? "invalid" : approvalDay(expires) < today ? "expired" : "live";
+    const why = problems.length ? `  (${problems.join("; ")})` : "";
+    return `${e.id ?? "?"}  ${scope}  ${e.repo ?? "?"}  ${expires || "?"}  ${e.note ?? ""}  ${state}${why}`;
   });
   return { status: "ok", title: `${entries.length} standing approval(s)`, lines, entries };
 }
@@ -50,7 +55,7 @@ function add(values, deps, now) {
   }
   const { scope, repo, expires } = values;
   const note = values.note ?? "";
-  if (!APPROVAL_SCOPES.includes(scope) || !REPO.test(repo ?? "") || dayMs(expires) === null) {
+  if (!APPROVAL_SCOPES.includes(scope) || !APPROVAL_REPO.test(repo ?? "") || approvalDay(expires) === null) {
     process.stderr.write(`${USAGE}\n`);
     return EXIT.USAGE;
   }
