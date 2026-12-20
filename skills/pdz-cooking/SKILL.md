@@ -72,6 +72,14 @@ For each task:
 
 **Parallel tasks.** Give each task to its own fresh subagent: a Task agent in Claude Code, a subagent in Codex. Copy [the task brief](assets/task-brief.md) and fill it in. Each subagent works only in its worktree and only on its files. It ends with `Status: DONE | DONE_WITH_CONCERNS | BLOCKED | NEEDS_CONTEXT`. Treat BLOCKED and NEEDS_CONTEXT by changing the brief, never by sending the same brief again.
 
+**Small-context workers.** A worker with a small context window or few tool calls, such as a free-tier model run headless:
+- greps for the lines it needs (`rg -n <pattern> <path>`, or `Select-String`) and reads only the matching range, not whole files;
+- never reads `.venv`, `node_modules` or another dependency or build folder;
+- writes code within the first few tool calls, after the brief and the files it names;
+- gets a task that spans a migration, backend and frontend split into slices before dispatch, one brief per slice.
+
+Start it detached with its own log file and check it by the process command line: see [the headless runner recipe](references/headless-workers.md).
+
 Done when the task's tests pass in its worktree.
 
 ### 5. Prove
