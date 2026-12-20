@@ -17,7 +17,28 @@ const marker = (verdict = "ready", sha = SHA, reviewer = "agent") => `<!-- pdz-v
 const cleanLog = Array.from({ length: 25 }, (_, i) => `2026-12-12T11:00:0${i % 10}Z step ${i} ok`).join("\n");
 const BOT = { trigger: "@helper review", login: "some-bot[bot]" };
 
-const run = (id, name, extra = {}) => ({ id, name, status: "completed", conclusion: "success", app: { slug: "github-actions" }, ...extra });
+const step = (name, conclusion = "success") => ({ name, status: "completed", conclusion });
+const boilerplateSteps = () => [
+  step("Set up job"),
+  step("Run actions/checkout@v4"),
+  step("Run actions/setup-node@v4"),
+  step("Run pnpm install --frozen-lockfile"),
+  step("Post Run actions/setup-node@v4"),
+  step("Post Run actions/checkout@v4"),
+  step("Complete job"),
+];
+const job = (id, name, steps) => ({ id, name, status: "completed", conclusion: "success", steps });
+const run = (id, name, extra = {}) => ({ id, name, status: "completed", conclusion: "success", app: { slug: "github-actions" }, details_url: `https://github.com/owner/repo/actions/runs/100/job/${id}`, ...extra });
+const jobsPath = "api --paginate repos/owner/repo/actions/runs/100/jobs?per_page=100";
+const jobsAnswer = () =>
+  JSON.stringify({
+    total_count: 3,
+    jobs: [
+      job(1, "test", [...boilerplateSteps(), step("Run tests")]),
+      job(2, "lint", [...boilerplateSteps(), step("Run lint")]),
+      job(3, "gate", [step("Run gate")]),
+    ],
+  });
 
 // A pull request that passes every rule; each test spoils one thing.
 function good(over = {}) {
@@ -31,7 +52,7 @@ function good(over = {}) {
     reviews: [],
     comments: [{ user: { login: "author" }, body: `Looks fine ${marker()}`, created_at: ago(30), html_url: "https://example.com/c/1" }],
     headDate: ago(60),
-    config: { requiredChecks: ["test", "lint"], gateJob: "gate", skippable: {}, knownLogLines: [], humanApproval: false, reviewBot: false },
+    config: { requiredChecks: ["test", "lint"], gateJob: "gate", skippable: {}, stepsMayAllSkip: [], knownLogLines: [], humanApproval: false, reviewBot: false },
     settings: {},
     now: NOW,
     ...over,
@@ -149,6 +170,45 @@ test("a log that cannot be read blocks with a next step", () => {
   const r = evaluate(good({ logs: { 1: { error: "HTTP 403" }, 2: cleanLog } }));
   assert.equal(r.status, "blocked");
   has(r, "cannot read its log");
+  has(r, "approve the workflow run");
+});
+
+test("a required job whose only successful steps are boilerplate and that skipped a step blocks and names it", () => {
+  const steps = { 1: [...boilerplateSteps(), step("Run unit tests", "skipped"), step("Run browser tests", "skipped")] };
+  const r = evaluate(good({ steps }));
+  assert.equal(r.status, "blocked");
+  has(r, 'job "test"');
+  has(r, "Run unit tests");
+  has(r, "Run browser tests");
+});
+
+test("a matrix job with some skipped steps and one successful real step passes", () => {
+  const steps = { 1: [...boilerplateSteps(), step("Run tests (windows-latest)", "skipped"), step("Run tests (ubuntu-latest)")] };
+  assert.equal(evaluate(good({ steps })).status, "ready");
+});
+
+test("a job whose steps all ran passes", () => {
+  const steps = { 1: [...boilerplateSteps(), step("Run tests")], 2: [...boilerplateSteps(), step("Run lint")] };
+  assert.equal(evaluate(good({ steps })).status, "ready");
+});
+
+test("stepsMayAllSkip lets a listed job skip every real step", () => {
+  const steps = { 1: [...boilerplateSteps(), step("Run tests", "skipped")] };
+  assert.equal(evaluate(good({ steps })).status, "blocked");
+  assert.equal(evaluate(good({ steps, ...withConfig({ stepsMayAllSkip: ["test"] }) })).status, "ready");
+  assert.equal(evaluate(good({ steps, ...withConfig({ stepsMayAllSkip: ["lint"] }) })).status, "blocked");
+});
+
+test("a check that is not GitHub Actions is ignored by the skipped-step rule", () => {
+  const checks = [run(1, "test", { app: { slug: "other-ci" } }), run(2, "lint")];
+  const steps = { 1: { error: "not a GitHub Actions job" } };
+  assert.equal(evaluate(good({ checks, steps })).status, "ready");
+});
+
+test("a steps call that fails blocks with a next step", () => {
+  const r = evaluate(good({ steps: { 1: { error: "HTTP 403" } } }));
+  assert.equal(r.status, "blocked");
+  has(r, "cannot read its steps");
   has(r, "approve the workflow run");
 });
 
@@ -342,6 +402,7 @@ function fakeGh(overrides = {}) {
     // two pages glued together, as gh --paginate prints them
     [`api --paginate repos/owner/repo/commits/${SHA}/check-runs?per_page=100`]:
       JSON.stringify({ total_count: 3, check_runs: [run(1, "test"), run(3, "gate")] }) + JSON.stringify({ total_count: 3, check_runs: [run(2, "lint")] }),
+    [jobsPath]: jobsAnswer(),
     "api repos/owner/repo/actions/jobs/1/logs": cleanLog,
     "api repos/owner/repo/actions/jobs/2/logs": cleanLog,
     "api --paginate repos/owner/repo/check-runs/1/annotations?per_page=100": "[]",
@@ -380,6 +441,38 @@ test("fetch layer: an unreadable log becomes a block with a next step", () => {
   const r = check({ gh, number: 7, config: good().config, settings: {}, now: NOW });
   assert.equal(r.status, "blocked");
   has(r, "cannot read its log");
+});
+
+test("fetch layer: reads the jobs of one run in one call", () => {
+  const { gh, calls } = fakeGh();
+  const inputs = gather({ gh, number: 7, config: good().config });
+  const jobCalls = calls.filter((c) => c.startsWith("api --paginate repos/owner/repo/actions/runs/"));
+  assert.deepEqual(jobCalls, [jobsPath]);
+  assert.ok(Array.isArray(inputs.steps[1]));
+  assert.ok(Array.isArray(inputs.steps[2]));
+});
+
+test("fetch layer: a failed steps call becomes a block with a next step", () => {
+  const { gh } = fakeGh({ [jobsPath]: new Error("HTTP 403: Resource not accessible") });
+  const r = check({ gh, number: 7, config: good().config, settings: {}, now: NOW });
+  assert.equal(r.status, "blocked");
+  has(r, "cannot read its steps");
+  has(r, "approve the workflow run");
+});
+
+test("fetch layer: a job with only boilerplate and a skipped step blocks and names the step", () => {
+  const jobs = JSON.stringify({
+    total_count: 3,
+    jobs: [
+      job(1, "test", [...boilerplateSteps(), step("Run browser tests", "skipped")]),
+      job(2, "lint", [...boilerplateSteps(), step("Run lint")]),
+      job(3, "gate", [step("Run gate")]),
+    ],
+  });
+  const { gh } = fakeGh({ [jobsPath]: jobs });
+  const r = check({ gh, number: 7, config: good().config, settings: {}, now: NOW });
+  assert.equal(r.status, "blocked");
+  has(r, "Run browser tests");
 });
 
 test("fetch layer: --repo is passed on to gh pr view", () => {

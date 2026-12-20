@@ -20,6 +20,18 @@ const PROBLEM_LINES = [
   /\b\d+ flaky\b/,
 ];
 
+const BOILERPLATE_STEP = [
+  /^(set up job|complete job)$/i,
+  /^post\b/i,
+  /\bcheck ?out\b/i,
+  /\bset ?up\b/i,
+  /\bactions\/cache\b/i,
+  /\bactions\/(upload|download)-artifact\b/i,
+  /^run\s+(?:\S+\s+)?(?:install|sync|ci)\b/i,
+  /^install\s+(dependencies|packages|requirements|tools)\b/i,
+];
+const boilerplateStep = (name) => BOILERPLATE_STEP.some((re) => re.test(String(name ?? "").trim()));
+
 const PR_FIELDS = "number,state,isDraft,headRefOid,baseRefName,baseRefOid,mergeable,author,url,labels,closingIssuesReferences";
 
 const THREADS_QUERY =
@@ -40,7 +52,7 @@ function patternRe(pattern) {
 }
 
 // Pure: every input is already fetched, so tests need no network.
-export function evaluate({ pr, compare, checks = [], logs = {}, annotations = {}, threads = [], threadsTruncated = false, reviews = [], comments = [], headDate, config, settings = {}, now }) {
+export function evaluate({ pr, compare, checks = [], logs = {}, annotations = {}, steps = {}, threads = [], threadsTruncated = false, reviews = [], comments = [], headDate, config, settings = {}, now }) {
   if (!config) return { status: "blocked", reasons: ["no .pdz/config.json: run pdz-setup"], sha: pr?.headRefOid ?? null };
 
   let tracker;
@@ -83,6 +95,8 @@ export function evaluate({ pr, compare, checks = [], logs = {}, annotations = {}
     else block(`required check "${name}" is missing after ${MISSING_CHECK_MINUTES} minutes: is the workflow wired to this branch?`);
   }
   const skippable = config.skippable ?? {};
+  const requiredSet = new Set(required);
+  const stepsMayAllSkip = Array.isArray(config.stepsMayAllSkip) ? config.stepsMayAllSkip : [];
   for (const run of runs) {
     if (run.status !== "completed") {
       wait(`check "${run.name}" is still running`);
@@ -108,6 +122,17 @@ export function evaluate({ pr, compare, checks = [], logs = {}, annotations = {}
   for (const run of runs) {
     if (run.status !== "completed") continue;
     const problems = [];
+    if (run.app?.slug === "github-actions" && run.conclusion !== "skipped" && requiredSet.has(run.name)) {
+      const jobSteps = steps[run.id];
+      if (jobSteps && !Array.isArray(jobSteps)) {
+        const why = jobSteps.error ? ` (${cut(jobSteps.error, 100)})` : "";
+        block(`job "${run.name}": cannot read its steps${why}: open the job in GitHub, or approve the workflow run if it is from a fork`);
+      } else if (Array.isArray(jobSteps) && !stepsMayAllSkip.includes(run.name)) {
+        const skipped = jobSteps.filter((s) => s.conclusion === "skipped").map((s) => String(s.name ?? "unnamed step"));
+        const ranReal = jobSteps.some((s) => s.status === "completed" && s.conclusion === "success" && !boilerplateStep(s.name));
+        if (skipped.length && !ranReal) block(`job "${run.name}": only setup steps ran and these steps were skipped: ${skipped.join(", ")}: fix the workflow condition, or list the job in stepsMayAllSkip`);
+      }
+    }
     if (run.app?.slug === "github-actions" && run.conclusion !== "skipped") {
       const log = logs[run.id];
       if (log === undefined || log === null || typeof log !== "string") {
@@ -282,8 +307,20 @@ export function gather({ gh, number, repo, config }) {
 
   const logs = {};
   const annotations = {};
+  const steps = {};
+  const required = new Set((config.requiredChecks ?? []).filter((n) => n !== config.gateJob));
+  const jobsByRun = new Map();
   for (const run of checks) {
     if (run.name === config.gateJob || run.status !== "completed") continue;
+    if (run.app?.slug === "github-actions" && run.conclusion !== "skipped" && required.has(run.name)) {
+      const link = /\/actions\/runs\/(\d+)\/job\/(\d+)/.exec(run.details_url ?? "");
+      if (!link) steps[run.id] = { error: "the check has no workflow run link" };
+      else {
+        const group = jobsByRun.get(link[1]) ?? [];
+        group.push({ id: run.id, jobId: link[2] });
+        jobsByRun.set(link[1], group);
+      }
+    }
     if (run.app?.slug === "github-actions" && run.conclusion !== "skipped") {
       try {
         logs[run.id] = gh.text(["api", `${api}/actions/jobs/${run.id}/logs`]);
@@ -293,6 +330,18 @@ export function gather({ gh, number, repo, config }) {
     }
     annotations[run.id] = pages(gh, `${api}/check-runs/${run.id}/annotations?per_page=100`);
   }
+  for (const [runId, group] of jobsByRun) {
+    try {
+      const jobs = pages(gh, `${api}/actions/runs/${runId}/jobs?per_page=100`).flatMap((p) => p.jobs ?? []);
+      const byId = new Map(jobs.map((j) => [String(j.id), j]));
+      for (const check of group) {
+        const job = byId.get(String(check.jobId));
+        steps[check.id] = job && Array.isArray(job.steps) ? job.steps : { error: `job ${check.jobId} was not in workflow run ${runId}` };
+      }
+    } catch (e) {
+      for (const check of group) steps[check.id] = { error: e.message };
+    }
+  }
 
   const data = gh.graphql(THREADS_QUERY, { owner, name, number: Number(number) });
   const rt = data?.repository?.pullRequest?.reviewThreads ?? {};
@@ -300,7 +349,7 @@ export function gather({ gh, number, repo, config }) {
   const reviews = pages(gh, `${api}/pulls/${number}/reviews?per_page=100`);
   const comments = pages(gh, `${api}/issues/${number}/comments?per_page=100`);
 
-  return { pr, compare, headDate, checks, logs, annotations, threads, threadsTruncated: !!rt.pageInfo?.hasNextPage, reviews, comments };
+  return { pr, compare, headDate, checks, logs, annotations, steps, threads, threadsTruncated: !!rt.pageInfo?.hasNextPage, reviews, comments };
 }
 
 export function check({ gh, number, repo, config, settings, now = Date.now() }) {

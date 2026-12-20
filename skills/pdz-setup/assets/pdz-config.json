@@ -3,6 +3,7 @@
   "requiredChecks": ["backend", "frontend", "e2e", "secrets", "dependencies", "workflows"],
   "gateJob": "gate",
   "skippable": {},
+  "stepsMayAllSkip": [],
   "knownLogLines": [],
   "humanApproval": false,
   "reviewBot": false,
