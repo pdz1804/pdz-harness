@@ -390,6 +390,79 @@ test("a dropped item changed by hand is refused and stays on disk", () => {
   }
 });
 
+test("a dropped link replaced by a folder is refused and wanted items stay untouched", () => {
+  const s = setup();
+  try {
+    assert.equal(install(s.opts).code, 0);
+    const before = readFileSync(join(s.home, "installed.json"), "utf8");
+    const dest = join(s.opts.claudeDir, "pdz-b");
+    dropLink(dest);
+    mkdirSync(dest);
+    writeFileSync(join(dest, "mine.txt"), "keep");
+    rmSync(join(s.repo, "skills", "pdz-b"), { recursive: true, force: true });
+    const refused = install(s.opts);
+    assert.equal(refused.code, 1);
+    assert.match(refused.result.reasons.join("\n"), /pdz-b.*now a folder/);
+    assert.equal(readFileSync(join(dest, "mine.txt"), "utf8"), "keep");
+    for (const dir of [s.opts.claudeDir, s.opts.codexDir]) {
+      assert.ok(samePlace(join(dir, "pdz-a"), join(s.repo, "skills", "pdz-a")));
+    }
+    assert.ok(lstatSync(join(s.opts.codexDir, "pdz-b")).isSymbolicLink(), "the other dropped link stays while blocked");
+    assert.equal(readFileSync(join(s.home, "installed.json"), "utf8"), before);
+  } finally {
+    s.done();
+  }
+});
+
+test("a dropped agent file changed by hand is refused and wanted items stay untouched", () => {
+  const s = setup();
+  try {
+    mkdirSync(join(s.repo, "agents"));
+    writeFileSync(join(s.repo, "agents", "pdz-x.md"), "---\nname: pdz-x\ndescription: x\n---\nbody\n");
+    const opts = { ...s.opts, claudeAgentsDir: join(s.base, "ca"), codexAgentsDir: join(s.base, "xa") };
+    assert.equal(install(opts).code, 0);
+    const before = readFileSync(join(s.home, "installed.json"), "utf8");
+    const file = join(opts.claudeAgentsDir, "pdz-x.md");
+    writeFileSync(file, "edited by hand\n");
+    rmSync(join(s.repo, "agents", "pdz-x.md"));
+    const refused = install(opts);
+    assert.equal(refused.code, 1);
+    assert.match(refused.result.reasons.join("\n"), /changed by hand/);
+    assert.equal(readFileSync(file, "utf8"), "edited by hand\n");
+    assert.ok(existsSync(join(opts.codexAgentsDir, "pdz-x.toml")), "the untouched agent copy stays while blocked");
+    for (const dir of [opts.claudeDir, opts.codexDir]) {
+      for (const skill of ["pdz-a", "pdz-b"]) {
+        assert.ok(samePlace(join(dir, skill), join(s.repo, "skills", skill)));
+      }
+    }
+    assert.equal(readFileSync(join(s.home, "installed.json"), "utf8"), before);
+  } finally {
+    s.done();
+  }
+});
+
+test("a dry-run upgrade with a dropped item lists the removal and changes nothing", () => {
+  const s = setup();
+  try {
+    assert.equal(install(s.opts).code, 0);
+    const file = join(s.home, "installed.json");
+    const before = readFileSync(file, "utf8");
+    rmSync(join(s.repo, "skills", "pdz-b"), { recursive: true, force: true });
+    const { code, result } = install({ ...s.opts, dryRun: true });
+    assert.equal(code, 0);
+    const out = result.lines.join("\n");
+    assert.match(out, /^remove link .*pdz-b$/m);
+    assert.equal(result.lines.filter((l) => l.startsWith("remove")).length, 2);
+    for (const dir of [s.opts.claudeDir, s.opts.codexDir]) assert.ok(existsSync(join(dir, "pdz-b", "SKILL.md")));
+    for (const dir of [s.opts.claudeDir, s.opts.codexDir]) {
+      assert.ok(samePlace(join(dir, "pdz-a"), join(s.repo, "skills", "pdz-a")));
+    }
+    assert.equal(readFileSync(file, "utf8"), before);
+  } finally {
+    s.done();
+  }
+});
+
 test("a source folder pdz did not make is neither overwritten nor removed", () => {
   const s = setup();
   try {
