@@ -2,6 +2,7 @@
 import { EXIT, runMain } from "./lib/cli.mjs";
 
 const COMMANDS = {
+  approvals: "Record, list or check the owner's standing approvals for release and login steps",
   "commit-msg": "Check a commit message: format, no tool attribution, no private data",
   install: "Install, upgrade, uninstall or show the pdz skills for Claude Code and Codex",
   "merge-gate": "Say whether a pull request may be merged",
