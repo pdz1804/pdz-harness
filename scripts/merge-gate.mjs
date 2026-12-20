@@ -1,6 +1,7 @@
 import { parseArgs } from "node:util";
 import { carryEnabled, judgeCarry } from "./lib/carry.mjs";
 import { EXIT, makeGh, print, runMain } from "./lib/cli.mjs";
+import { hasIssueLink } from "./lib/issue-link.mjs";
 import { parseJsonStream } from "./lib/json-stream.mjs";
 import { repoConfig, repoRoot, trackerOf, userSettings } from "./lib/settings.mjs";
 import { lastVerdict } from "./lib/verdict.mjs";
@@ -34,7 +35,11 @@ const BOILERPLATE_STEP = [
 ];
 const boilerplateStep = (name) => BOILERPLATE_STEP.some((re) => re.test(String(name ?? "").trim()));
 
-const PR_FIELDS = "number,state,isDraft,headRefOid,baseRefName,baseRefOid,mergeable,author,url,labels,closingIssuesReferences";
+const PR_FIELDS = "number,state,isDraft,headRefOid,baseRefName,baseRefOid,mergeable,author,url,labels,closingIssuesReferences,body";
+
+// A closing reference can point at another repository's issue with the same number, so only this repository's count.
+const refRepo = (r) => (r.repository ? `${r.repository.owner.login}/${r.repository.name}`.toLowerCase() : null);
+const closesHere = (refs, repo) => (refs ?? []).some((r) => refRepo(r) === null || refRepo(r) === String(repo ?? "").toLowerCase());
 
 const THREADS_QUERY =
   "query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){reviewThreads(first:100){pageInfo{hasNextPage} nodes{isResolved isOutdated path line comments(first:1){nodes{author{login} body}}}}}}}";
@@ -79,7 +84,7 @@ function botReviewMode(config, settings) {
 }
 
 // Pure: every input is already fetched, so tests need no network.
-export function evaluate({ pr, compare, carry = null, checks = [], logs = {}, annotations = {}, steps = {}, threads = [], threadsTruncated = false, reviews = [], comments = [], headDate, config, settings = {}, now, noLogs = false }) {
+export function evaluate({ pr, repo, compare, carry = null, checks = [], logs = {}, annotations = {}, steps = {}, threads = [], threadsTruncated = false, reviews = [], comments = [], headDate, config, settings = {}, now, noLogs = false }) {
   if (!config) return { status: "blocked", reasons: ["no .pdz/config.json: run pdz-setup"], sha: pr?.headRefOid ?? null };
 
   let tracker;
@@ -121,8 +126,8 @@ export function evaluate({ pr, compare, carry = null, checks = [], logs = {}, an
   // 1. The pull request itself
   if (pr.state !== "OPEN") block(`pull request is ${String(pr.state).toLowerCase()}, not open`);
   if (pr.isDraft) block("pull request is a draft: mark it ready for review");
-  if (tracker === "github" && !(pr.closingIssuesReferences ?? []).length && !(pr.labels ?? []).some((l) => l.name === "no-issue")) {
-    block('no linked issue: write "Closes #<number>" in the pull request body, or label it no-issue');
+  if (tracker === "github" && !closesHere(pr.closingIssuesReferences, repo) && !hasIssueLink(pr.body) && !(pr.labels ?? []).some((l) => l.name === "no-issue")) {
+    block('no linked issue: write "Closes #<number>", "Fixes #<number>", "Resolves #<number>", "Refs #<number>" or "Part of #<number>" in the pull request body, or label it no-issue');
   }
   if (pr.mergeable === "CONFLICTING") block("pull request has merge conflicts: update the branch from main and fix them");
   else if (pr.mergeable === "UNKNOWN") wait("GitHub has not worked out yet whether the branch merges: run again in a moment");
@@ -429,7 +434,7 @@ export function gather({ gh, number, repo, config, settings = {}, noLogs = false
     }
   }
 
-  return { pr, compare, headDate, checks, logs, annotations, steps, threads, threadsTruncated: !!rt.pageInfo?.hasNextPage, reviews, comments, ...(carry ? { carry } : {}) };
+  return { pr, repo: slug, compare, headDate, checks, logs, annotations, steps, threads, threadsTruncated: !!rt.pageInfo?.hasNextPage, reviews, comments, ...(carry ? { carry } : {}) };
 }
 
 export function check({ gh, number, repo, config, settings, now = Date.now(), noLogs = false, progress = () => {} }) {

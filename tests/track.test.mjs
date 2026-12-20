@@ -27,9 +27,11 @@ release: v1.2.0
 // Answers like gh, from a small in-memory repo, and records every write.
 function fake({ issues = [], milestones = [], prs = [] } = {}) {
   const writes = [];
+  const calls = [];
   let next = 100;
   const flag = (args, name) => args[args.indexOf(name) + 1];
   const text = (args) => {
+    calls.push(args);
     const line = args.join(" ");
     if (line.startsWith("repo view")) return "o/r\n";
     writes.push(args);
@@ -42,6 +44,7 @@ function fake({ issues = [], milestones = [], prs = [] } = {}) {
     return "";
   };
   const json = (args) => {
+    calls.push(args);
     const line = args.join(" ");
     if (line.includes("milestones?")) return milestones;
     if (line.startsWith("issue view")) return issues.find((i) => i.number === Number(args[2]));
@@ -50,9 +53,10 @@ function fake({ issues = [], milestones = [], prs = [] } = {}) {
     if (line.includes("/sub_issues")) return issues.filter((i) => i.linked);
     throw new Error(`unexpected: ${line}`);
   };
-  return { text, json, writes, issues, milestones };
+  return { text, json, writes, calls, issues, milestones };
 }
 const writesOf = (gh, start) => gh.writes.filter((a) => a.join(" ").startsWith(start));
+const bodyAsked = (call) => (call[call.indexOf("--json") + 1] ?? "").split(",").includes("body");
 
 test("parsePlan orders blockers first and refuses bad tables", () => {
   assert.deepEqual(parsePlan(PLAN).tasks.map((t) => t.id), ["2", "1"]);
@@ -165,6 +169,35 @@ test("status marks an issue in review only from this repository's pull request a
   assert.deepEqual(shown.map((r) => [r.number, r.state, r.pr]), [[6, "ready", undefined], [7, "review", 51]]);
 });
 
+test("status counts Refs and Part of links for review but only a closing reference can finish a task", () => {
+  const rows = derive(
+    [task(6), task(7), task(8), task(9, { state: "CLOSED" })],
+    [
+      { number: 50, isCrossRepository: false, closingIssuesReferences: [], body: "Refs #6" },
+      { number: 51, isCrossRepository: false, closingIssuesReferences: [], body: "Part of #7" },
+      { number: 52, isCrossRepository: true, closingIssuesReferences: [], body: "Refs #7" },
+      { number: 53, isCrossRepository: false, closingIssuesReferences: [], body: "Refs other/repo#8" },
+      { number: 54, isCrossRepository: false, closingIssuesReferences: [], body: "`Refs #8`" },
+    ],
+    "o/r",
+  );
+  assert.deepEqual(rows.map((r) => [r.number, r.state, r.pr]), [[6, "review", 50], [7, "review", 51], [8, "ready", undefined], [9, "done", undefined]]);
+  const gh = fake({ issues: [task(6)], prs: [{ number: 50, isCrossRepository: false, closingIssuesReferences: [], body: "Refs #6" }] });
+  assert.deepEqual(status({ gh, release: "v1.2.0" }).tasks.map((r) => [r.number, r.state, r.pr]), [[6, "review", 50]]);
+});
+
+test("status and check ask for the pull request body", () => {
+  const gh = fake({
+    issues: [task(6, { createdAt: "2026-01-01T00:00:00Z" })],
+    prs: [{ number: 50, isCrossRepository: false, closingIssuesReferences: [], body: "Refs #6" }],
+  });
+  status({ gh, release: "v1.2.0" });
+  check({ gh });
+  const lists = gh.calls.filter((a) => a[0] === "pr" && a[1] === "list");
+  assert.equal(lists.length, 2, JSON.stringify(lists));
+  for (const a of lists) assert.ok(bodyAsked(a), a.join(" "));
+});
+
 test("status follows GH_REPO for review state instead of the checkout's repository", async () => {
   const calls = [];
   const here = { name: "r", owner: { login: "o" } };
@@ -256,6 +289,33 @@ test("the board never rewrites the columns of a board that exists", () => {
   assert.equal(COLUMNS.length, 5);
 });
 
+test("the board derives a review column from a Refs link and asks for the pull request body", () => {
+  const calls = [];
+  const edits = [];
+  const gh = {
+    text: (a) => {
+      calls.push(a);
+      if (a[0] === "repo") return "o/r\n";
+      if (a[0] === "project" && a[1] === "item-edit") edits.push(a);
+      return "";
+    },
+    json: (a) => {
+      calls.push(a);
+      if (a[0] === "project" && a[1] === "list") return { projects: [{ number: 1, title: "r delivery", id: "P" }] };
+      if (a[1] === "field-list") return { fields: [{ name: "Status", id: "F", options: COLUMNS.map((c) => ({ name: c.name, id: c.name })) }] };
+      if (a[1] === "item-list") return { items: [{ id: "I", status: "Todo", content: { number: 6, repository: "o/r" } }] };
+      if (a[0] === "issue" && a[1] === "list") return [task(6)];
+      if (a[0] === "pr" && a[1] === "list") return [{ number: 50, isCrossRepository: false, closingIssuesReferences: [], body: "Refs #6" }];
+      throw new Error(`unexpected: ${a.join(" ")}`);
+    },
+    graphql: () => assert.fail("no graphql expected"),
+  };
+  assert.equal(board({ gh }).status, "ok");
+  assert.ok(edits.some((a) => a.includes("In Review")), JSON.stringify(edits));
+  const list = calls.find((a) => a[0] === "pr" && a[1] === "list");
+  assert.ok(list && bodyAsked(list), JSON.stringify(calls));
+});
+
 test("a task that lost its parent is linked again, not created again", () => {
   const gh = fake();
   const first = sync({ gh, planText: PLAN, planPath: "p.md" });
@@ -298,6 +358,16 @@ test("a cut-off merged list stops check and a cut-off open list stops status", (
   const open = many(200, (n) => ({ number: n, isCrossRepository: false, closingIssuesReferences: [] }));
   assert.throws(() => status({ gh: fake({ issues: [tracked], prs: open }), release: "v1.2.0" }), /incomplete/);
   assert.equal(status({ gh: fake({ issues: [tracked], prs: open.slice(1) }), release: "v1.2.0" }).status, "ok");
+});
+
+test("a merged pull request linked by Refs is not reported as missing an issue", () => {
+  const merged = [
+    { number: 7, mergedAt: "2026-02-01", labels: [], closingIssuesReferences: [], body: "Refs #3" },
+    { number: 8, mergedAt: "2026-02-01", labels: [], closingIssuesReferences: [], body: "#3" },
+  ];
+  const found = findDrift({ issues: [], milestones: [], merged, since: "2026-01-01" });
+  assert.ok(!found.some((l) => l.includes("#7")), JSON.stringify(found));
+  assert.ok(found.some((l) => l.includes("#8")));
 });
 
 test("drift refuses forged markers without the matching release milestone", () => {
@@ -969,6 +1039,19 @@ test("publish keeps a description edited while it was reading", async () => {
     };
     await published(root, gh);
     assert.ok(gh.milestones[0].description.startsWith(`Edited meanwhile.\n\n${START}\n`), gh.milestones[0].description);
+  });
+});
+
+test("publish counts a Refs link for the review state and keeps a fork out", async () => {
+  await committed({ "v1.2.0": PAGE_PLAN }, async (root) => {
+    const gh = pageGh({ prs: [ghPr(33, 11, { closingIssuesReferences: [], body: "Refs #11" })] });
+    await published(root, gh);
+    assert.match(gh.milestones[0].description, /\| #11 \| #33 \| waiting for review \|/);
+    const list = gh.calls.find((a) => a[0] === "pr" && a[1] === "list");
+    assert.ok(list && bodyAsked(list), JSON.stringify(gh.calls));
+    const fork = pageGh({ prs: [ghPr(34, 11, { isCrossRepository: true, closingIssuesReferences: [], body: "Refs #11" })] });
+    await published(root, fork);
+    assert.match(fork.milestones[0].description, /\| #11 \| - \| ready \|/);
   });
 });
 

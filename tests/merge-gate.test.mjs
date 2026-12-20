@@ -44,7 +44,7 @@ const jobsAnswer = () =>
 // A pull request that passes every rule; each test spoils one thing.
 function good(over = {}) {
   return {
-    pr: { number: 7, state: "OPEN", isDraft: false, headRefOid: SHA, baseRefName: "main", baseRefOid: OLD, mergeable: "MERGEABLE", author: { login: "author" }, url: "https://example.com/pr/7" },
+    pr: { number: 7, state: "OPEN", isDraft: false, headRefOid: SHA, baseRefName: "main", baseRefOid: OLD, mergeable: "MERGEABLE", author: { login: "author" }, url: "https://example.com/pr/7", body: "" },
     compare: { behind_by: 0 },
     checks: [run(1, "test"), run(2, "lint"), run(3, "gate")],
     logs: { 1: cleanLog, 2: cleanLog, 3: cleanLog },
@@ -492,7 +492,7 @@ function fakeGh(overrides = {}) {
   const calls = [];
   const pr = good().pr;
   const table = {
-    "pr view 7 --json number,state,isDraft,headRefOid,baseRefName,baseRefOid,mergeable,author,url,labels,closingIssuesReferences": JSON.stringify(pr),
+    "pr view 7 --json number,state,isDraft,headRefOid,baseRefName,baseRefOid,mergeable,author,url,labels,closingIssuesReferences,body": JSON.stringify(pr),
     "repo view --json nameWithOwner -q .nameWithOwner": "owner/repo\n",
     [`api repos/owner/repo/compare/main...${SHA}`]: JSON.stringify({ behind_by: 0, ahead_by: 2 }),
     [`api repos/owner/repo/commits/${SHA}`]: JSON.stringify({ commit: { committer: { date: ago(60) } } }),
@@ -614,9 +614,18 @@ test("fetch layer: a job with only boilerplate and a skipped step blocks and nam
   has(r, "Run browser tests");
 });
 
+test("fetch layer: a closing reference to another repository does not satisfy the linked-issue rule", () => {
+  const pr = { ...good().pr, closingIssuesReferences: [{ number: 3, repository: { name: "other", owner: { login: "other" } } }] };
+  const key = "pr view 7 --json number,state,isDraft,headRefOid,baseRefName,baseRefOid,mergeable,author,url,labels,closingIssuesReferences,body";
+  const { gh } = fakeGh({ [key]: JSON.stringify(pr) });
+  const r = check({ gh, number: 7, config: { ...good().config, tracker: "github" }, settings: {}, now: NOW });
+  assert.equal(r.status, "blocked");
+  has(r, "no linked issue");
+});
+
 test("fetch layer: --repo is passed on to gh pr view", () => {
   const { gh, calls } = fakeGh({
-    "pr view 7 --json number,state,isDraft,headRefOid,baseRefName,baseRefOid,mergeable,author,url,labels,closingIssuesReferences --repo owner/repo": JSON.stringify(good().pr),
+    "pr view 7 --json number,state,isDraft,headRefOid,baseRefName,baseRefOid,mergeable,author,url,labels,closingIssuesReferences,body --repo owner/repo": JSON.stringify(good().pr),
   });
   check({ gh, number: 7, repo: "owner/repo", config: good().config, settings: {}, now: NOW });
   assert.ok(calls.some((c) => c.endsWith("--repo owner/repo")));
@@ -748,6 +757,37 @@ test("the github tracker asks for a linked issue however it is spelled, and file
   for (const cfg of [{ tracker: "files" }, { tracking: false }, { tracker: "files", tracking: false }, {}]) assert.equal(needsIssue(cfg).status, "ready", JSON.stringify(cfg));
 });
 
+const bodyLinked = (body) => evaluate(good({ ...withConfig({ tracking: true }), pr: { ...good().pr, body } }));
+
+test("the github tracker accepts Refs and Part of in the body, and closing keywords stay accepted", () => {
+  for (const body of ["Refs #3", "refs #3", "Part of #3", "PART OF #3", "Refs #3 and Part of #4", "Closes #3", "Fixes #3", "Resolves #3"]) {
+    assert.equal(bodyLinked(body).status, "ready", body);
+  }
+});
+
+test("the github tracker refuses a bare number, a cross-repository link and a link in code", () => {
+  for (const body of ["#3", "see #3", "Refs other/repo#3", "Part of other/repo#3", "Refs https://github.com/other/repo/issues/3", "`Refs #3`", "`\nRefs #3\n`", "``\nPart of #3\n``", "```\nRefs #3\n```", "~~~\nPart of #3\n~~~"]) {
+    const r = bodyLinked(body);
+    assert.equal(r.status, "blocked", body);
+    has(r, "no linked issue");
+  }
+});
+
+test("the github tracker ignores a closing reference to another repository", () => {
+  const base = { ...withConfig({ tracker: "github" }), repo: "owner/repo" };
+  const pr = good().pr;
+  const cross = evaluate(good({ ...base, pr: { ...pr, closingIssuesReferences: [{ number: 3, repository: { name: "other", owner: { login: "other" } } }] } }));
+  assert.equal(cross.status, "blocked");
+  has(cross, "no linked issue");
+  const here = evaluate(good({ ...base, pr: { ...pr, closingIssuesReferences: [{ number: 3, repository: { name: "Repo", owner: { login: "Owner" } } }] } }));
+  assert.equal(here.status, "ready");
+});
+
+test("the no-linked-issue message names every accepted form", () => {
+  const r = needsIssue({ tracker: "github" });
+  for (const form of ["Closes", "Fixes", "Resolves", "Refs", "Part of"]) has(r, form);
+});
+
 test("a bad tracker setting stops the gate instead of choosing a mode", () => {
   for (const cfg of [{ tracker: "Github" }, { tracker: true }, { tracker: "" }, { tracking: "true" }, { tracking: 1 }, { tracker: "files", tracking: true }, { tracker: "github", tracking: false }]) {
     const r = needsIssue(cfg);
@@ -764,7 +804,7 @@ test("main: a bad tracker setting exits 1 even when everything else is ready", a
   });
 });
 
-const REPO_PR_VIEW = "pr view 7 --json number,state,isDraft,headRefOid,baseRefName,baseRefOid,mergeable,author,url,labels,closingIssuesReferences --repo owner/repo";
+const REPO_PR_VIEW = "pr view 7 --json number,state,isDraft,headRefOid,baseRefName,baseRefOid,mergeable,author,url,labels,closingIssuesReferences,body --repo owner/repo";
 const BASE_REF_VIEW = "pr view 7 --json baseRefName --repo owner/repo";
 const configCall = (ref = "main") => `api repos/owner/repo/contents/.pdz/config.json?ref=${ref}`;
 const contents = (config) => JSON.stringify({ type: "file", encoding: "base64", content: Buffer.from(JSON.stringify(config)).toString("base64") });
