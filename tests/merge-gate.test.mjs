@@ -846,7 +846,7 @@ const CARRY_SHIFTED = "@@ -9,10 +11,12 @@\n same\n-old\n+new";
 const CARRY_COMMENTS = "api --paginate repos/owner/repo/issues/7/comments?per_page=100";
 const CARRY_CHECKS = `api --paginate repos/owner/repo/commits/${SHA}/check-runs?per_page=100`;
 const carryCommit = (sha, parents) => ({ sha, parents: parents.map((p) => ({ sha: p })) });
-const carryFiles = (patch = CARRY_PATCH) => [{ filename: "src/a.js", patch }];
+const carryFiles = (patch = CARRY_PATCH) => [{ filename: "src/a.js", status: "modified", patch }];
 const carryConfig = (extra = {}) => ({ ...good().config, carryVerdictOverBaseMerge: true, ...extra });
 const carryBaseToVerdict = (files = carryFiles(CARRY_SHIFTED)) => ({
   status: "ahead",
@@ -944,7 +944,7 @@ test("fetch layer: extra compare data is read only when the flag is on and the v
 });
 
 test("a refused carry keeps the older-commit block and adds the reason", () => {
-  const conflict = { ...carryBaseToVerdict(), files: [{ filename: "src/a.js", patch: "@@ -1,2 +1,2 @@\n same\n-old\n+other" }] };
+  const conflict = { ...carryBaseToVerdict(), files: [{ filename: "src/a.js", status: "modified", patch: "@@ -1,2 +1,2 @@\n same\n-old\n+other" }] };
   const { gh } = fakeGh(carryTable({ [`api repos/owner/repo/compare/main...${CARRY_SH}`]: JSON.stringify(conflict) }));
   const r = check({ gh, number: 7, config: carryConfig(), settings: {}, now: NOW });
   assert.equal(r.status, "blocked");

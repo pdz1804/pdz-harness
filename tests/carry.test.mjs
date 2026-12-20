@@ -12,7 +12,7 @@ const OTHER = "e".repeat(40);
 const commit = (sha, parents) => ({ sha, parents: parents.map((p) => ({ sha: p })) });
 const PATCH = "@@ -1,3 +1,3 @@ function a()\n same\n-old\n+new";
 const SHIFTED = "@@ -20,5 +22,5 @@ function a()\n same\n-old\n+new";
-const FILES = [{ filename: "src/a.js", patch: PATCH }];
+const FILES = [{ filename: "src/a.js", status: "modified", patch: PATCH }];
 const READY = { sha: J, verdict: "ready", reviewer: "agent" };
 const refused = (r, re) => {
   assert.equal(r.ok, false);
@@ -39,7 +39,7 @@ function twoChained(over = {}) {
     verdict: READY,
     compareJtoH: { status: "ahead", behind_by: 0, ahead_by: 2, total_commits: 2, commits: [commit(M1, [J, B0]), commit(H2, [M1, B1])] },
     compareBaseToH: { status: "ahead", behind_by: 0, ahead_by: 3, total_commits: 3, commits: [commit(J, [B0]), commit(M1, [J, B0]), commit(H2, [M1, B1])], files: FILES },
-    compareBaseToJ: { status: "diverged", behind_by: 1, ahead_by: 1, total_commits: 1, commits: [commit(J, [B0])], files: [{ filename: "src/a.js", patch: SHIFTED }] },
+    compareBaseToJ: { status: "diverged", behind_by: 1, ahead_by: 1, total_commits: 1, commits: [commit(J, [B0])], files: [{ filename: "src/a.js", status: "modified", patch: SHIFTED }] },
     parentCompares: { [B0]: { status: "behind" }, [B1]: { status: "identical" } },
     ...over,
   };
@@ -126,9 +126,38 @@ test("a conflict resolution that changes a file patch refuses", () => {
   refused(
     judgeCarry({
       ...f,
-      compareBaseToH: { ...f.compareBaseToH, files: [{ filename: "src/a.js", patch: "@@ -1,3 +1,3 @@ function a()\n same\n-old\n+other" }] },
+      compareBaseToH: { ...f.compareBaseToH, files: [{ filename: "src/a.js", status: "modified", patch: "@@ -1,3 +1,3 @@ function a()\n same\n-old\n+other" }] },
     }),
     /patch for "src\/a\.js" against main differs.*conflict resolution/,
+  );
+});
+
+test("a file whose status or previous filename differs from the judged commit refuses", () => {
+  const f = oneMerge();
+  const deletion = "@@ -1 +0,0 @@\n-x";
+  refused(
+    judgeCarry({
+      ...f,
+      compareBaseToJ: { ...f.compareBaseToJ, files: [{ filename: "a.txt", status: "removed", patch: deletion }] },
+      compareBaseToH: { ...f.compareBaseToH, files: [{ filename: "a.txt", status: "modified", patch: deletion }] },
+    }),
+    /status of "a\.txt" against main differs from the judged commit \(removed to modified\)/,
+  );
+  refused(
+    judgeCarry({
+      ...f,
+      compareBaseToJ: { ...f.compareBaseToJ, files: [{ filename: "src/a.js", status: "renamed", previous_filename: "src/old.js", patch: PATCH }] },
+      compareBaseToH: { ...f.compareBaseToH, files: [{ filename: "src/a.js", status: "renamed", previous_filename: "src/other.js", patch: PATCH }] },
+    }),
+    /status of "src\/a\.js" against main differs from the judged commit \(renamed from "src\/old\.js" to renamed from "src\/other\.js"\)/,
+  );
+  refused(
+    judgeCarry({ ...f, compareBaseToH: { ...f.compareBaseToH, files: [{ filename: "src/a.js", patch: PATCH }] } }),
+    /entry for "src\/a\.js" against main has no status/,
+  );
+  refused(
+    judgeCarry({ ...f, compareBaseToH: { ...f.compareBaseToH, files: [{ filename: "src/a.js", status: "modified", previous_filename: 7, patch: PATCH }] } }),
+    /entry for "src\/a\.js" against main has an invalid previous filename/,
   );
 });
 
@@ -137,7 +166,7 @@ test("a file added to the pull request refuses", () => {
   refused(
     judgeCarry({
       ...f,
-      compareBaseToH: { ...f.compareBaseToH, files: [...FILES, { filename: "src/b.js", patch: "@@ -0,0 +1 @@\n+x" }] },
+      compareBaseToH: { ...f.compareBaseToH, files: [...FILES, { filename: "src/b.js", status: "added", patch: "@@ -0,0 +1 @@\n+x" }] },
     }),
     /file list against main differs.*added src\/b\.js/,
   );
@@ -150,12 +179,12 @@ test("a file dropped from the pull request refuses", () => {
 
 test("a missing, absent or truncated patch refuses", () => {
   const f = oneMerge();
-  refused(judgeCarry({ ...f, compareBaseToH: { ...f.compareBaseToH, files: [{ filename: "src/a.js" }] } }), /missing or truncated/);
-  refused(judgeCarry({ ...f, compareBaseToH: { ...f.compareBaseToH, files: [{ filename: "src/a.js", patch: null }] } }), /missing or truncated/);
-  refused(judgeCarry({ ...f, compareBaseToH: { ...f.compareBaseToH, files: [{ filename: "src/a.js", patch: "" }] } }), /missing or truncated/);
+  refused(judgeCarry({ ...f, compareBaseToH: { ...f.compareBaseToH, files: [{ filename: "src/a.js", status: "modified" }] } }), /missing or truncated/);
+  refused(judgeCarry({ ...f, compareBaseToH: { ...f.compareBaseToH, files: [{ filename: "src/a.js", status: "modified", patch: null }] } }), /missing or truncated/);
+  refused(judgeCarry({ ...f, compareBaseToH: { ...f.compareBaseToH, files: [{ filename: "src/a.js", status: "modified", patch: "" }] } }), /missing or truncated/);
   refused(judgeCarry({ ...f, compareBaseToH: { ...f.compareBaseToH, truncated: true } }), /truncated/);
   refused(judgeCarry({ ...f, compareBaseToJ: { ...f.compareBaseToJ, files: undefined } }), /missing/);
-  const many = Array.from({ length: 300 }, (_, i) => ({ filename: `f${i}.js`, patch: "@@ -1 +1 @@\n+x" }));
+  const many = Array.from({ length: 300 }, (_, i) => ({ filename: `f${i}.js`, status: "modified", patch: "@@ -1 +1 @@\n+x" }));
   refused(judgeCarry({ ...f, compareBaseToH: { ...f.compareBaseToH, files: many } }), /may be truncated/);
 });
 

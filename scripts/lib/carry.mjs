@@ -33,16 +33,17 @@ function commitsOf(compare, label) {
 }
 
 function filesOf(compare, label, baseRefName) {
-  if (!compare || typeof compare !== "object" || compare.error) return { reason: `cannot read the ${label} patch against ${baseRefName} (${compare?.error ?? "no compare answer"}): a new verdict is needed` };
-  if (compare.truncated) return { reason: `the ${label} patch against ${baseRefName} is truncated: a new verdict is needed` };
   if (!Array.isArray(compare.files)) return { reason: `the ${label} patch against ${baseRefName} is missing: a new verdict is needed` };
   if (compare.files.length >= MAX_COMPARE_FILES) return { reason: `the ${label} patch against ${baseRefName} may be truncated (${compare.files.length} files): a new verdict is needed` };
   const files = new Map();
   for (const file of compare.files) {
     const name = file?.filename;
     if (typeof name !== "string" || !name) return { reason: `a file in the ${label} patch against ${baseRefName} has no name: a new verdict is needed` };
+    if (typeof file.status !== "string" || !file.status) return { reason: `the ${label} entry for "${name}" against ${baseRefName} has no status: a new verdict is needed` };
     if (typeof file.patch !== "string" || !file.patch) return { reason: `the ${label} patch for "${name}" against ${baseRefName} is missing or truncated: a new verdict is needed` };
-    files.set(name, normalizePatch(file.patch));
+    const previous = file.previous_filename ?? null;
+    if (previous !== null && typeof previous !== "string") return { reason: `the ${label} entry for "${name}" against ${baseRefName} has an invalid previous filename: a new verdict is needed` };
+    files.set(name, { status: file.status, previous_filename: previous, patch: normalizePatch(file.patch) });
   }
   return { files };
 }
@@ -133,8 +134,13 @@ export function judgeCarry({ headSha, baseRefName = "base", verdict, checksGreen
     if (droppedFiles.length) parts.push(`dropped ${droppedFiles.join(", ")}`);
     return { ok: false, reason: `the file list against ${baseRefName} differs from the judged commit (${parts.join("; ")}): a new verdict is needed` };
   }
-  for (const [name, patch] of headFiles.files) {
-    if (verdictFiles.files.get(name) !== patch) {
+  const fileKind = (file) => `${file.status}${file.previous_filename ? ` from "${file.previous_filename}"` : ""}`;
+  for (const [name, headFile] of headFiles.files) {
+    const verdictFile = verdictFiles.files.get(name);
+    if (headFile.status !== verdictFile.status || headFile.previous_filename !== verdictFile.previous_filename) {
+      return { ok: false, reason: `the status of "${name}" against ${baseRefName} differs from the judged commit (${fileKind(verdictFile)} to ${fileKind(headFile)}): a new verdict is needed` };
+    }
+    if (verdictFile.patch !== headFile.patch) {
       return { ok: false, reason: `the patch for "${name}" against ${baseRefName} differs from the judged commit: a conflict resolution or edit needs a new verdict` };
     }
   }
