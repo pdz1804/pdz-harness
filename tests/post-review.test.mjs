@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { makeGh } from "../scripts/lib/cli.mjs";
-import { buildReview, changedLines, main, parsePages, parsePatch, postReview, validateInput } from "../scripts/post-review.mjs";
+import { buildReview, changedLines, main, parsePatch, postReview, validateInput } from "../scripts/post-review.mjs";
 
 const SHA = "a".repeat(40);
 
@@ -64,9 +64,20 @@ test("parsePatch of an empty or missing patch is empty", () => {
   assert.equal(parsePatch(undefined).size, 0);
 });
 
-test("parsePages reads several arrays printed back to back", () => {
-  const rows = parsePages('[{"filename":"a","patch":"x ] [ y"}]\n[{"filename":"b"}]');
-  assert.deepEqual(rows.map((r) => r.filename), ["a", "b"]);
+test("postReview reads every files page printed back to back", () => {
+  const pages = '[{"filename":"src/a.js","patch":"@@ -1,0 +1,1 @@\\n+x ] [ y"}]\n[{"filename":"src/b.js","patch":"@@ -1,0 +1,1 @@\\n+y"}]';
+  const { gh, calls } = fakeGh({ pages });
+  const res = postReview(input({ comments: [{ path: "src/b.js", line: 1, severity: "must-fix", body: "On the second page." }] }), { gh, dryRun: true });
+  assert.equal(res.status, "ok");
+  assert.equal(res.payload.comments.length, 1);
+  assert.equal(res.payload.comments[0].path, "src/b.js");
+  assert.equal(calls.some((a) => a.includes("--method")), false);
+});
+
+test("postReview refuses truncated files JSON instead of reviewing a partial list", () => {
+  const { gh, calls } = fakeGh({ pages: '[{"filename":"src/a.js","patch":"@@ -1,0 +1,1 @@\\n+x"' });
+  assert.throws(() => postReview(input(), { gh, dryRun: true }), /stops half way/);
+  assert.equal(calls.some((a) => a.includes("--method")), false);
 });
 
 test("a comment inside the diff stays a line comment with a severity prefix", () => {

@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { EXIT, makeGh, print, runMain } from "./lib/cli.mjs";
+import { parseJsonStream } from "./lib/json-stream.mjs";
 
 const VERDICTS = ["ready", "must-fix", "cannot-verify"];
 const REVIEWERS = ["agent", "bot"];
@@ -119,34 +120,6 @@ export function buildReview(input, diff) {
   return { payload: { commit_id: input.commit, event: "COMMENT", body: parts.join("\n\n"), comments }, moved: [...moved, ...nits, ...more] };
 }
 
-// `gh api --paginate` prints one JSON array per page, back to back.
-export function parsePages(text) {
-  const out = [];
-  let depth = 0;
-  let inStr = false;
-  let esc = false;
-  let start = -1;
-  for (let i = 0; i < text.length; i++) {
-    const ch = text[i];
-    if (inStr) {
-      if (esc) esc = false;
-      else if (ch === "\\") esc = true;
-      else if (ch === '"') inStr = false;
-      continue;
-    }
-    if (ch === '"') inStr = true;
-    else if (ch === "[" || ch === "{") {
-      if (depth++ === 0) start = i;
-    } else if (ch === "]" || ch === "}") {
-      if (--depth === 0) {
-        const v = JSON.parse(text.slice(start, i + 1));
-        out.push(...(Array.isArray(v) ? v : [v]));
-      }
-    }
-  }
-  return out;
-}
-
 export function postReview(input, { gh = makeGh(), dryRun = false } = {}) {
   const errors = validateInput(input);
   if (errors.length) return { status: "usage", title: "The review file is not valid.", reasons: errors };
@@ -160,7 +133,7 @@ export function postReview(input, { gh = makeGh(), dryRun = false } = {}) {
     };
   }
 
-  const files = parsePages(gh.text(["api", `repos/${input.repo}/pulls/${input.pr}/files`, "--paginate"]));
+  const files = parseJsonStream(gh.text(["api", `repos/${input.repo}/pulls/${input.pr}/files`, "--paginate"])).flatMap((p) => (Array.isArray(p) ? p : [p]));
   const { payload, moved } = buildReview(input, changedLines(files));
   const where = `${input.repo}#${input.pr}`;
   const detail = [`${payload.comments.length} line comment(s), ${moved.length} moved into the summary`];

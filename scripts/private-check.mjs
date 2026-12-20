@@ -71,9 +71,13 @@ export function scanText(text, { words = [], file = "" } = {}) {
 const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const mask = (s) => (s.length <= 8 ? (s.length > 2 ? `${s.slice(0, 1)}…` : "…") : `${s.slice(0, 4)}…${s.slice(-2)}`);
 
+const MAX_BYTES = 2_000_000;
+
+// A file that cannot be scanned is reported as skipped, never silently treated as clean.
 function textOf(buf) {
-  if (buf.length > 2_000_000 || buf.includes(0)) return null;
-  return buf.toString("utf8");
+  if (buf.length > MAX_BYTES) return { reason: "too large" };
+  if (buf.includes(0)) return { reason: "binary" };
+  return { text: buf.toString("utf8") };
 }
 
 // A scan that could not read something must not report "clean": every failure throws.
@@ -107,6 +111,7 @@ export async function main(argv) {
   });
   const words = userSettings().privateWords ?? [];
   let found = [];
+  const skipped = [];
   if (values.published) {
     found = publishedCheck({ gh: makeGh(), repo: values.repo, words, scan: scanText }).found;
   } else if (values.message) {
@@ -125,16 +130,27 @@ export async function main(argv) {
     for (const f of filesToScan(root, values.staged ? "staged" : "all")) {
       if (f.gone?.()) continue; // deleted in the work tree but still in the index: nothing on disk to leak
       const buf = f.read();
-      const text = textOf(Buffer.isBuffer(buf) ? buf : Buffer.from(buf));
-      if (text !== null) found.push(...scanText(text, { words, file: f.file }));
+      const { text, reason } = textOf(Buffer.isBuffer(buf) ? buf : Buffer.from(buf));
+      if (reason) skipped.push({ file: f.file, reason });
+      else found.push(...scanText(text, { words, file: f.file }));
     }
   }
+  const skippedNote = `${skipped.length} file(s) skipped`;
+  const title = found.length
+    ? `${found.length} private item(s)${skipped.length ? `, ${skippedNote}` : ""}`
+    : skipped.length
+      ? `no private item in the scanned files, ${skippedNote}`
+      : "nothing private found";
   print(
     {
       status: found.length ? "blocked" : "ok",
-      title: found.length ? `${found.length} private item(s)` : "nothing private found",
-      lines: found.map((f) => `${f.file}:${f.line}  ${f.rule}  ${f.match}`),
+      title,
+      lines: [
+        ...found.map((f) => `${f.file}:${f.line}  ${f.rule}  ${f.match}`),
+        ...skipped.map((s) => `${s.file}: skipped, ${s.reason}`),
+      ],
       found,
+      skipped,
     },
     values.json,
   );

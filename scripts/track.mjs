@@ -7,7 +7,7 @@ import { parseFrontMatter } from "./lib/frontmatter.mjs";
 import { deriveFiles, filesCheck, filesMove, filesRelease, filesStatus, planStart, readGit } from "./lib/files-tracker.mjs";
 import { repoConfig, repoRoot, trackerOf, userSettings } from "./lib/settings.mjs";
 import { lastVerdict } from "./lib/verdict.mjs";
-import { parseJsonStream } from "./merge-gate.mjs";
+import { parseJsonStream } from "./lib/json-stream.mjs";
 import { scanText } from "./private-check.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));

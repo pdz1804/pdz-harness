@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { parseJsonStream } from "../merge-gate.mjs";
+import { parseJsonStream } from "./json-stream.mjs";
 import { run } from "./cli.mjs";
 
 const SLUG = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
