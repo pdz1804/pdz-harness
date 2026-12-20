@@ -1,6 +1,6 @@
 #!/bin/sh
-# Fast pre-push tier: run only the tests of the files this branch changed.
-# The full suite stays in CI, so a push does not block a worker for many minutes.
+# Run only the tests of the files this branch changed: the full suite stays in
+# CI, so a push does not block a worker for many minutes.
 unset $(git rev-parse --local-env-vars)
 
 remote="${1:-origin}"
