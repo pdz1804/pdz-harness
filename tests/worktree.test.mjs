@@ -365,6 +365,23 @@ test("a dry run on a half-finished remove deletes nothing", () => {
   assert.equal(registry().some((e) => e.task === "branch-fail-dry"), false);
 });
 
+test("a re-run reports the merge check as failed when the branch name does not match the task", () => {
+  const { branch } = make("branch-name-mismatch");
+  const lock = `${join(commonDirOf(work), "refs", "heads", ...branch.split("/"))}.lock`;
+  writeFileSync(lock, "");
+  assert.equal(remove("branch-name-mismatch").status, "blocked");
+  const file = join(process.env.PDZ_HOME, "worktrees.json");
+  const original = readFileSync(file, "utf8");
+  writeFileSync(file, JSON.stringify(JSON.parse(original).map((e) => (e.task === "branch-name-mismatch" ? { ...e, branch: "task/some-other" } : e))));
+  const res = remove("branch-name-mismatch", { isMerged: () => true });
+  assert.equal(res.status, "blocked");
+  const mergeCheck = res.checks.find((c) => c.name === "pull request is merged");
+  assert.equal(mergeCheck.ok, false);
+  writeFileSync(file, original);
+  unlinkSync(lock);
+  assert.equal(remove("branch-name-mismatch").status, "ok");
+});
+
 test("parseStatus separates changes from ignored paths", () => {
   const raw = ["?? new.txt", " M a.js", "!! dist/", "R  b.js", "old.js", ""].join("\0");
   const { changes, ignored } = parseStatus(raw);

@@ -500,7 +500,7 @@ function checkRemovedFolder(entry, { task, isMerged, repoDir }) {
   const branchOk = entry.branch === `task/${task}`;
   add("branch name matches the task", branchOk, branchOk ? "" : `expected task/${task}, found ${entry.branch}`);
   const hasBranch = branchOk && git(repoDir, ["branch", "--list", entry.branch]).out.trim() !== "";
-  let merged = !hasBranch;
+  let merged = branchOk && !hasBranch;
   let detail = "";
   if (hasBranch) {
     try {
