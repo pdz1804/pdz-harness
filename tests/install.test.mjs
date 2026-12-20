@@ -453,7 +453,7 @@ test("a dry-run upgrade with a dropped item lists the removal and changes nothin
     const out = result.lines.join("\n");
     assert.match(out, /^remove link .*pdz-b$/m);
     assert.equal(result.lines.filter((l) => l.startsWith("remove")).length, 2);
-    for (const dir of [s.opts.claudeDir, s.opts.codexDir]) assert.ok(existsSync(join(dir, "pdz-b", "SKILL.md")));
+    for (const dir of [s.opts.claudeDir, s.opts.codexDir]) assert.ok(lstatSync(join(dir, "pdz-b")).isSymbolicLink());
     for (const dir of [s.opts.claudeDir, s.opts.codexDir]) {
       assert.ok(samePlace(join(dir, "pdz-a"), join(s.repo, "skills", "pdz-a")));
     }
