@@ -17,7 +17,6 @@ const MAX_COMPARE_FILES = 300;
 
 export function normalizePatch(patch) {
   return String(patch)
-    .replace(/\r\n/g, "\n")
     .split("\n")
     .map((line) => line.replace(HUNK_NUMBERS, "@@"))
     .join("\n");

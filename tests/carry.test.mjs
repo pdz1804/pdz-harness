@@ -58,6 +58,19 @@ test("the carry setting defaults off, reads true, and refuses a non-boolean", ()
 test("hunk-header line numbers are stripped before comparing patches", () => {
   assert.equal(normalizePatch(PATCH), normalizePatch(SHIFTED));
   assert.notEqual(normalizePatch("-a\n+b"), normalizePatch("-a\n+c"));
+  assert.notEqual(normalizePatch(PATCH), normalizePatch(PATCH.replace(/\n/g, "\r\n")));
+});
+
+test("a patch whose line endings change from CRLF to LF refuses the carry", () => {
+  const f = oneMerge();
+  const crlf = PATCH.replace(/\n/g, "\r\n");
+  refused(
+    judgeCarry({
+      ...f,
+      compareBaseToJ: { ...f.compareBaseToJ, files: [{ filename: "src/a.js", status: "modified", patch: crlf }] },
+    }),
+    /patch for "src\/a\.js" against main differs.*conflict resolution/,
+  );
 });
 
 test("one clean base merge carries the verdict", () => {
