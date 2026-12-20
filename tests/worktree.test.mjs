@@ -308,6 +308,63 @@ test("a failed branch delete keeps the entry so a re-run can finish", () => {
   assert.equal(registry().some((e) => e.task === "branch-fail"), false);
 });
 
+test("a re-run after a failed branch delete is blocked while the pull request is unmerged", () => {
+  const { path, branch } = make("branch-fail-unmerged");
+  const lock = `${join(commonDirOf(work), "refs", "heads", ...branch.split("/"))}.lock`;
+  writeFileSync(lock, "");
+  assert.equal(remove("branch-fail-unmerged").status, "blocked");
+  unlinkSync(lock);
+  const res = remove("branch-fail-unmerged", { isMerged: () => false });
+  assert.equal(res.status, "blocked", JSON.stringify(res));
+  assert.match(res.reasons.join("\n"), /no merged pull request/);
+  assert.equal(existsSync(path), false);
+  assert.notEqual(git(work, "branch", "--list", branch), "");
+  assert.equal(registry().find((e) => e.task === "branch-fail-unmerged").folderRemoved, true);
+  assert.equal(remove("branch-fail-unmerged").status, "ok");
+  assert.equal(git(work, "branch", "--list", branch), "");
+  assert.equal(registry().some((e) => e.task === "branch-fail-unmerged"), false);
+});
+
+test("a re-run whose branch delete fails again keeps the entry", () => {
+  const { path, branch } = make("branch-fail-again");
+  const lock = `${join(commonDirOf(work), "refs", "heads", ...branch.split("/"))}.lock`;
+  writeFileSync(lock, "");
+  assert.equal(remove("branch-fail-again").status, "blocked");
+  let res = remove("branch-fail-again");
+  assert.equal(res.status, "blocked", JSON.stringify(res));
+  const text = `${res.title}\n${res.reasons.join("\n")}`;
+  assert.match(text, /not deleted/);
+  assert.ok(text.includes(branch));
+  assert.equal(existsSync(path), false);
+  assert.equal(registry().find((e) => e.task === "branch-fail-again").folderRemoved, true);
+  assert.notEqual(git(work, "branch", "--list", branch), "");
+  unlinkSync(lock);
+  res = remove("branch-fail-again");
+  assert.equal(res.status, "ok", JSON.stringify(res));
+  assert.equal(git(work, "branch", "--list", branch), "");
+  assert.equal(registry().some((e) => e.task === "branch-fail-again"), false);
+});
+
+test("a dry run on a half-finished remove deletes nothing", () => {
+  const { path, branch } = make("branch-fail-dry");
+  const lock = `${join(commonDirOf(work), "refs", "heads", ...branch.split("/"))}.lock`;
+  writeFileSync(lock, "");
+  assert.equal(remove("branch-fail-dry").status, "blocked");
+  unlinkSync(lock);
+  const entryBefore = registry().find((e) => e.task === "branch-fail-dry");
+  const res = remove("branch-fail-dry", { dryRun: true });
+  assert.equal(res.status, "ok", JSON.stringify(res));
+  assert.match(res.title, /dry run/);
+  assert.match(res.lines.join("\n"), /delete {2}branch task\/branch-fail-dry/);
+  assert.ok(res.lines.includes(`drop    entry ${path}`), res.lines.join("\n"));
+  assert.equal(existsSync(path), false);
+  assert.notEqual(git(work, "branch", "--list", branch), "");
+  assert.deepEqual(registry().find((e) => e.task === "branch-fail-dry"), entryBefore);
+  assert.equal(remove("branch-fail-dry").status, "ok");
+  assert.equal(git(work, "branch", "--list", branch), "");
+  assert.equal(registry().some((e) => e.task === "branch-fail-dry"), false);
+});
+
 test("parseStatus separates changes from ignored paths", () => {
   const raw = ["?? new.txt", " M a.js", "!! dist/", "R  b.js", "old.js", ""].join("\0");
   const { changes, ignored } = parseStatus(raw);
