@@ -243,6 +243,41 @@ test("gh failure is read through the injected runner", () => {
   }
 });
 
+test("an old gh without visibility falls back to isPrivate and names the version problem when both fail", () => {
+  const root = smallRepo();
+  try {
+    const oldGh = (isPrivate) => (cmd, args) => {
+      assert.equal(cmd, "gh");
+      if (args.includes("visibility")) return { code: 1, out: "", err: 'Unknown JSON field: "visibility"' };
+      assert.ok(args.includes("isPrivate"));
+      return { code: 0, out: JSON.stringify({ isPrivate }), err: "" };
+    };
+    const publicRepo = evaluate(root, { kind: "small", runner: oldGh(false) });
+    assert.equal(find(publicRepo, "SECURITY.md").status, "fail");
+    assert.equal(find(publicRepo, "Code scan").status, "review");
+    const privateRepo = evaluate(root, { kind: "small", runner: oldGh(true) });
+    assert.equal(find(privateRepo, "SECURITY.md").status, "na");
+    const tooOld = evaluate(root, { kind: "small", runner: () => ({ code: 1, out: "", err: "Unknown JSON field" }) });
+    const security = find(tooOld, "SECURITY.md");
+    assert.equal(security.status, "review");
+    assert.match(security.detail, /gh too old: cannot read repository visibility/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("an unreadable README fails its item instead of crashing", () => {
+  const root = smallRepo();
+  try {
+    const results = evaluate(root, { kind: "small", isPublic: PRIVATE, reader: () => null });
+    const r = find(results, "README");
+    assert.equal(r.status, "fail");
+    assert.equal(r.detail, "README exists but could not be read");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("main exits 0 for a complete repo, 1 when a required item fails, 64 for a bad kind", async () => {
   const root = smallRepo();
   const out = [];

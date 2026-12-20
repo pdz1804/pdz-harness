@@ -209,7 +209,7 @@ export function unpinnedUses(text) {
   return bad;
 }
 
-function buildContext(dir, { kind, config, runner, isPublic }) {
+function buildContext(dir, { kind, config, runner, isPublic, reader = read }) {
   const c = {
     dir,
     kind,
@@ -220,24 +220,34 @@ function buildContext(dir, { kind, config, runner, isPublic }) {
     workflows: workflowsOf(dir),
     code: codeFiles(dir),
     traits: new Set(config?.traits ?? []),
-    isPublic: isPublic ?? (() => visibility(dir, runner)),
+    read: reader,
   };
   c.workflowText = c.workflows.map((w) => stripComments(w.text)).join("\n");
+  const ask = isPublic ? () => ({ value: isPublic() }) : () => visibility(dir, runner);
   let cached;
-  const ask = c.isPublic;
-  c.isPublic = () => (cached === undefined ? (cached = ask()) : cached);
+  c.visibility = () => (cached === undefined ? (cached = ask()) : cached);
+  c.isPublic = () => c.visibility().value;
   return c;
 }
 
-// null means we could not ask, which the report shows as "to review".
+const OLD_GH = "gh too old: cannot read repository visibility";
+
+// null means we could not ask, which the report shows as "to review", with the reason when known.
 function visibility(dir, runner) {
+  const gh = makeGh((cmd, args) => runner(cmd, args, { cwd: dir }));
   try {
-    const gh = makeGh((cmd, args) => runner(cmd, args, { cwd: dir }));
     const v = gh.json(["repo", "view", "--json", "visibility"]);
-    return v?.visibility ? String(v.visibility).toUpperCase() === "PUBLIC" : null;
+    if (v?.visibility) return { value: String(v.visibility).toUpperCase() === "PUBLIC" };
   } catch {
-    return null;
+    // Older gh has no visibility field; isPrivate is asked next.
   }
+  try {
+    const v = gh.json(["repo", "view", "--json", "isPrivate"]);
+    if (typeof v?.isPrivate === "boolean") return { value: !v.isPrivate };
+  } catch {
+    // Neither query works, so the report needs the reason, not a generic message.
+  }
+  return { value: null, detail: OLD_GH };
 }
 
 function scanCode(c, re, { skipLinked = false } = {}) {
@@ -275,7 +285,9 @@ const DOCS_TESTS = "docs repo: only links and spelling are checked";
 const readmeCheck = (c) => {
   const name = findName(ls(c.dir), /^readme(\.md)?$/i);
   if (!name) return fail("no README.md");
-  const heads = [...read(c.dir, name).matchAll(/^#{1,6}\s+(.+)$/gm)].map((m) => m[1].toLowerCase());
+  const text = c.read(c.dir, name);
+  if (text === null) return fail("README exists but could not be read");
+  const heads = [...text.matchAll(/^#{1,6}\s+(.+)$/gm)].map((m) => m[1].toLowerCase());
   const want = {
     "what it is": /what|about|overview|intro|why|purpose|summary/,
     install: /install|setup|set up|getting started|quick ?start|requirements|prerequisite/,
@@ -455,7 +467,9 @@ const licenseCheck = (c) => (findName(ls(c.dir), /^(licen[sc]e|copying)(\.\w+)?$
 
 const securityCheck = (c) => {
   if (findName(ls(c.dir), /^security(\.md)?$/i) || has(c, ".github/SECURITY.md") || has(c, "docs/SECURITY.md")) return ok();
-  return c.isPublic() === null ? review("could not ask GitHub if the repo is public; add SECURITY.md if it is") : fail("public repo without SECURITY.md");
+  const v = c.visibility();
+  if (v.value === null) return review(v.detail ?? "could not ask GitHub if the repo is public; add SECURITY.md if it is");
+  return fail("public repo without SECURITY.md");
 };
 const publicOnly = (c) => (c.isPublic() === false ? "repo is not public" : true);
 
@@ -532,8 +546,8 @@ export function guessOrPick(dir, config, wanted) {
   return { kind: guess.kind, how: `guessed: ${guess.why}`, guessed: true };
 }
 
-export function evaluate(dir, { kind, config = null, runner = run, isPublic } = {}) {
-  const c = buildContext(dir, { kind, config, runner, isPublic });
+export function evaluate(dir, { kind, config = null, runner = run, isPublic, reader } = {}) {
+  const c = buildContext(dir, { kind, config, runner, isPublic, reader });
   const results = ITEMS.map((it) => {
     const base = { area: it.area, item: it.item, level: it.level };
     const applies = it.applies(c);

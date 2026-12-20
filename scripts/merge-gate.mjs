@@ -52,6 +52,20 @@ function patternRe(pattern) {
   }
 }
 
+function knownLogLinesOf(config, nowMs) {
+  const entries = config.knownLogLines ?? [];
+  if (!Array.isArray(entries)) throw new Error('.pdz/config.json: "knownLogLines" must be a list');
+  return entries.map((k, i) => {
+    if (!k || typeof k !== "object" || Array.isArray(k)) throw new Error(`.pdz/config.json: "knownLogLines[${i}]" must be an object with "pattern" and "until"`);
+    if (typeof k.pattern !== "string" || !k.pattern.trim()) throw new Error(`.pdz/config.json: "knownLogLines[${i}].pattern" must be a non-empty string, not ${JSON.stringify(k.pattern)}`);
+    // Date parsing rolls a bad calendar day into another month or returns NaN, so check the day survives a round trip.
+    const day = typeof k.until === "string" && /^\d{4}-\d{2}-\d{2}$/.test(k.until) ? new Date(`${k.until}T23:59:59.999Z`) : null;
+    const until = day && !Number.isNaN(day.getTime()) && day.toISOString().slice(0, 10) === k.until ? day.getTime() : NaN;
+    if (!Number.isFinite(until)) throw new Error(`.pdz/config.json: "knownLogLines[${i}].until" must be a YYYY-MM-DD date, not ${JSON.stringify(k.until)}`);
+    return { ...k, re: patternRe(k.pattern), live: until >= nowMs };
+  });
+}
+
 // Pure: every input is already fetched, so tests need no network.
 export function evaluate({ pr, compare, checks = [], logs = {}, annotations = {}, steps = {}, threads = [], threadsTruncated = false, reviews = [], comments = [], headDate, config, settings = {}, now }) {
   if (!config) return { status: "blocked", reasons: ["no .pdz/config.json: run pdz-setup"], sha: pr?.headRefOid ?? null };
@@ -63,6 +77,12 @@ export function evaluate({ pr, compare, checks = [], logs = {}, annotations = {}
     return { status: "blocked", reasons: [e.message], sha: pr?.headRefOid ?? null };
   }
   const nowMs = ms(now);
+  let known;
+  try {
+    known = knownLogLinesOf(config, nowMs);
+  } catch (e) {
+    return { status: "blocked", reasons: [e.message], sha: pr?.headRefOid ?? null };
+  }
   const sha = String(pr.headRefOid).toLowerCase();
   const headMs = ms(headDate);
   const blocked = [];
@@ -113,10 +133,6 @@ export function evaluate({ pr, compare, checks = [], logs = {}, annotations = {}
   }
 
   // 4. Logs and annotations
-  const known = (config.knownLogLines ?? []).map((k) => {
-    const until = Date.parse(`${k.until}T23:59:59.999Z`);
-    return { ...k, re: patternRe(k.pattern), live: Number.isFinite(until) && until >= nowMs };
-  });
   for (const k of known) if (!k.live) block(`known log line "${cut(k.pattern, 60)}" expired on ${k.until}: fix the cause, or renew it with a new date`);
   const excused = (line) => line.includes(EXPECTED_LINE) || known.some((k) => k.live && k.re.test(line));
 

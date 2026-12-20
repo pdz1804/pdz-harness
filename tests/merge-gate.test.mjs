@@ -161,6 +161,33 @@ test("a known log line passes until its date and blocks after", () => {
   has(expired, "Node 20 actions are deprecated");
 });
 
+test("a malformed known log line blocks with the entry and key named", () => {
+  const missingUntil = evaluate(good(withConfig({ knownLogLines: [{ pattern: "Node 20 actions are deprecated", reason: "upstream" }] })));
+  assert.equal(missingUntil.status, "blocked");
+  has(missingUntil, "knownLogLines[0].until");
+  assert.ok(!missingUntil.reasons.some((r) => r.includes("expired on undefined")));
+  const missingPattern = evaluate(good(withConfig({ knownLogLines: [{ reason: "upstream", until: "2026-12-31" }] })));
+  assert.equal(missingPattern.status, "blocked");
+  has(missingPattern, "knownLogLines[0].pattern");
+  const badUntil = evaluate(good(withConfig({ knownLogLines: [{ pattern: "x", until: "soon" }] })));
+  assert.equal(badUntil.status, "blocked");
+  has(badUntil, "knownLogLines[0].until");
+  for (const until of ["2026-02-30", "2026-13-01", "2026-1-5", "31-12-2026"]) {
+    const bad = evaluate(good(withConfig({ knownLogLines: [{ pattern: "x", until }] })));
+    assert.equal(bad.status, "blocked", until);
+    has(bad, `knownLogLines[0].until" must be a YYYY-MM-DD date, not ${JSON.stringify(until)}`);
+  }
+});
+
+test("a known log line list that is not a list or holds a non-object blocks", () => {
+  const notList = evaluate(good(withConfig({ knownLogLines: { pattern: "x", until: "2026-12-31" } })));
+  assert.equal(notList.status, "blocked");
+  has(notList, '"knownLogLines" must be a list');
+  const notObject = evaluate(good(withConfig({ knownLogLines: ["Node 20 actions are deprecated"] })));
+  assert.equal(notObject.status, "blocked");
+  has(notObject, '"knownLogLines[0]" must be an object');
+});
+
 test("a short log blocks", () => {
   const r = evaluate(good({ logs: { 1: "one\ntwo\n", 2: cleanLog } }));
   assert.equal(r.status, "blocked");
