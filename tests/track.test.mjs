@@ -165,6 +165,23 @@ test("status marks an issue in review only from this repository's pull request a
   assert.deepEqual(shown.map((r) => [r.number, r.state, r.pr]), [[6, "ready", undefined], [7, "review", 51]]);
 });
 
+test("status counts Refs and Part of links for review but only a closing reference can finish a task", () => {
+  const rows = derive(
+    [task(6), task(7), task(8), task(9, { state: "CLOSED" })],
+    [
+      { number: 50, isCrossRepository: false, closingIssuesReferences: [], body: "Refs #6" },
+      { number: 51, isCrossRepository: false, closingIssuesReferences: [], body: "Part of #7" },
+      { number: 52, isCrossRepository: true, closingIssuesReferences: [], body: "Refs #7" },
+      { number: 53, isCrossRepository: false, closingIssuesReferences: [], body: "Refs other/repo#8" },
+      { number: 54, isCrossRepository: false, closingIssuesReferences: [], body: "`Refs #8`" },
+    ],
+    "o/r",
+  );
+  assert.deepEqual(rows.map((r) => [r.number, r.state, r.pr]), [[6, "review", 50], [7, "review", 51], [8, "ready", undefined], [9, "done", undefined]]);
+  const gh = fake({ issues: [task(6)], prs: [{ number: 50, isCrossRepository: false, closingIssuesReferences: [], body: "Refs #6" }] });
+  assert.deepEqual(status({ gh, release: "v1.2.0" }).tasks.map((r) => [r.number, r.state, r.pr]), [[6, "review", 50]]);
+});
+
 test("status follows GH_REPO for review state instead of the checkout's repository", async () => {
   const calls = [];
   const here = { name: "r", owner: { login: "o" } };
@@ -298,6 +315,16 @@ test("a cut-off merged list stops check and a cut-off open list stops status", (
   const open = many(200, (n) => ({ number: n, isCrossRepository: false, closingIssuesReferences: [] }));
   assert.throws(() => status({ gh: fake({ issues: [tracked], prs: open }), release: "v1.2.0" }), /incomplete/);
   assert.equal(status({ gh: fake({ issues: [tracked], prs: open.slice(1) }), release: "v1.2.0" }).status, "ok");
+});
+
+test("a merged pull request linked by Refs is not reported as missing an issue", () => {
+  const merged = [
+    { number: 7, mergedAt: "2026-02-01", labels: [], closingIssuesReferences: [], body: "Refs #3" },
+    { number: 8, mergedAt: "2026-02-01", labels: [], closingIssuesReferences: [], body: "#3" },
+  ];
+  const found = findDrift({ issues: [], milestones: [], merged, since: "2026-01-01" });
+  assert.ok(!found.some((l) => l.includes("#7")), JSON.stringify(found));
+  assert.ok(found.some((l) => l.includes("#8")));
 });
 
 test("drift refuses forged markers without the matching release milestone", () => {
@@ -969,6 +996,17 @@ test("publish keeps a description edited while it was reading", async () => {
     };
     await published(root, gh);
     assert.ok(gh.milestones[0].description.startsWith(`Edited meanwhile.\n\n${START}\n`), gh.milestones[0].description);
+  });
+});
+
+test("publish counts a Refs link for the review state and keeps a fork out", async () => {
+  await committed({ "v1.2.0": PAGE_PLAN }, async (root) => {
+    const gh = pageGh({ prs: [ghPr(33, 11, { closingIssuesReferences: [], body: "Refs #11" })] });
+    await published(root, gh);
+    assert.match(gh.milestones[0].description, /\| #11 \| #33 \| waiting for review \|/);
+    const fork = pageGh({ prs: [ghPr(34, 11, { isCrossRepository: true, closingIssuesReferences: [], body: "Refs #11" })] });
+    await published(root, fork);
+    assert.match(fork.milestones[0].description, /\| #11 \| - \| ready \|/);
   });
 });
 

@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { EXIT, makeGh, print, run, runMain } from "./lib/cli.mjs";
 import { parseFrontMatter } from "./lib/frontmatter.mjs";
 import { deriveFiles, filesCheck, filesMove, filesRelease, filesStatus, planStart, readGit } from "./lib/files-tracker.mjs";
+import { hasIssueLink, issueLinks } from "./lib/issue-link.mjs";
 import { repoConfig, repoRoot, trackerOf, userSettings } from "./lib/settings.mjs";
 import { lastVerdict } from "./lib/verdict.mjs";
 import { parseJsonStream } from "./lib/json-stream.mjs";
@@ -220,6 +221,10 @@ const refRepo = (r) => (r.repository ? `${r.repository.owner.login}/${r.reposito
 const closesHere = (p, number, slug) => p.isCrossRepository === false &&
   (p.closingIssuesReferences ?? []).some((r) => r.number === number && (refRepo(r) === null || refRepo(r) === slug?.toLowerCase()));
 
+// A Refs or Part of link shows an open pull request on the task while only a closing reference can finish it.
+const linksHere = (p, number, slug) => closesHere(p, number, slug) ||
+  (p.isCrossRepository === false && issueLinks(p.body).includes(number));
+
 // One state per issue, worked out from GitHub facts alone, so any agent on any computer reads the same thing.
 export function derive(issues, prs, slug) {
   const byNumber = new Map(issues.map((i) => [i.number, i]));
@@ -227,7 +232,7 @@ export function derive(issues, prs, slug) {
     .filter((i) => MARKER.exec(i.body ?? "")?.[2] !== "release")
     .map((i) => {
       const labels = names(i);
-      const pr = prs.find((p) => closesHere(p, i.number, slug));
+      const pr = prs.find((p) => linksHere(p, i.number, slug));
       const waits = dependsOn(i).filter((n) => byNumber.get(n)?.state !== "CLOSED");
       let state = "ready";
       if (i.state === "CLOSED") state = "done";
@@ -242,7 +247,7 @@ export function derive(issues, prs, slug) {
 }
 
 const openPrs = (gh, slug) => {
-  const found = gh.json(["pr", "list", "--repo", slug, "--state", "open", "--limit", "200", "--json", "number,isCrossRepository,closingIssuesReferences"]) ?? [];
+  const found = gh.json(["pr", "list", "--repo", slug, "--state", "open", "--limit", "200", "--json", "number,isCrossRepository,closingIssuesReferences,body"]) ?? [];
   if (found.length >= 200) throw new Error("more than 199 open pull requests: the list is incomplete, so nothing was done");
   return found;
 };
@@ -304,7 +309,7 @@ export function findDrift({ issues, milestones, merged, since, now = Date.now() 
   for (const m of milestones) if (m.state === "open" && m.open_issues === 0 && m.closed_issues > 0) out.push(`milestone ${m.title} has no open issue: release it, or plan more work under it`);
   for (const p of merged) {
     if (since && p.mergedAt < since) continue;
-    if (!(p.closingIssuesReferences ?? []).length && !names(p).includes("no-issue")) out.push(`pull request #${p.number} was merged without an issue: link one, or label it no-issue`);
+    if (!(p.closingIssuesReferences ?? []).length && !hasIssueLink(p.body) && !names(p).includes("no-issue")) out.push(`pull request #${p.number} was merged without an issue: link one, or label it no-issue`);
   }
   return out;
 }
@@ -315,7 +320,7 @@ export function check({ gh, now = Date.now() }) {
   const milestones = milestonesOf(gh, slug);
   // Work merged before the first tracked issue is history, not drift.
   const first = issues.filter(trackedMarker).map((i) => i.createdAt).sort();
-  const merged = first.length ? (gh.json(["pr", "list", "--state", "merged", "--limit", "100", "--json", "number,mergedAt,labels,closingIssuesReferences"]) ?? []) : [];
+  const merged = first.length ? (gh.json(["pr", "list", "--state", "merged", "--limit", "100", "--json", "number,mergedAt,labels,closingIssuesReferences,body"]) ?? []) : [];
   if (merged.length >= 100) throw new Error("more than 99 merged pull requests: the list is incomplete, so nothing was done");
   const reasons = findDrift({ issues, milestones, merged, since: first[0], now });
   return { status: reasons.length ? "blocked" : "ok", title: reasons.length ? `${reasons.length} record(s) out of date` : "records agree", reasons };
@@ -441,13 +446,15 @@ export function committedPlan(root, version) {
 const allPages = (gh, path) => parseJsonStream(gh.text(["api", "--paginate", path])).flat();
 
 function openPrsFor(gh, slug) {
-  const found = gh.json(["pr", "list", "--repo", slug, "--state", "open", "--limit", String(OPEN_PR_LIMIT), "--json", "number,headRefOid,isCrossRepository,author,closingIssuesReferences"]) ?? [];
+  const found = gh.json(["pr", "list", "--repo", slug, "--state", "open", "--limit", String(OPEN_PR_LIMIT), "--json", "number,headRefOid,isCrossRepository,author,closingIssuesReferences,body"]) ?? [];
   if (found.length >= OPEN_PR_LIMIT) throw new Error(`more than ${OPEN_PR_LIMIT - 1} open pull requests: the list is incomplete, so nothing was written`);
   return found.map((p) => {
     const refs = p.closingIssuesReferences ?? [];
     if (refs.length >= NESTED_LIMIT) throw new Error(`pull request #${p.number} closes ${NESTED_LIMIT} or more issues: the list is incomplete, so nothing was written`);
     const here = refs.filter((r) => refRepo(r) === null || refRepo(r) === slug.toLowerCase());
-    return { number: p.number, sha: p.headRefOid, isCrossRepository: p.isCrossRepository, author: p.author?.login, closing: here.map((r) => r.number) };
+    const linked = new Set(here.map((r) => r.number));
+    for (const number of issueLinks(p.body)) linked.add(number);
+    return { number: p.number, sha: p.headRefOid, isCrossRepository: p.isCrossRepository, author: p.author?.login, closing: [...linked] };
   });
 }
 
