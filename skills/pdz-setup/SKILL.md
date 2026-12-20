@@ -9,7 +9,7 @@ metadata:
 
 # pdz-setup
 
-Gives a repo what the standard asks for its kind of repo, without breaking what already works. The standard is in [the repo standard](references/standard.md); the CI recipes are in [the CI recipes](references/ci-recipes.md).
+Gives a repo what the standard asks for its kind of repo, without breaking what already works. The standard is in [the repo standard](references/standard.md); the CI recipes are in [the CI recipes](references/ci-recipes.md); the hook recipes are in [the hook recipes](references/pre-push.md).
 
 Below, `pdz <command>` means running the harness script. Its folder is `$PDZ_HOME` when set, otherwise `.pdz` in the home folder:
 - bash: `node "${PDZ_HOME:-$HOME/.pdz}/harness/scripts/pdz.mjs" <command>`
@@ -78,7 +78,7 @@ Work through the failed items of `repo-check`, in this order. Use the templates 
 3. **Hooks:**
    - pre-commit runs fast checks only: format, lint, secret scan, tests of changed files. Keep it under 10 seconds.
    - commit-msg checks Conventional Commits.
-   - pre-push runs types and unit tests. It starts with `unset $(git rev-parse --local-env-vars)`, because git points `GIT_DIR` at the repo while a hook runs and tests that make their own repos would use it.
+   - pre-push runs types and unit tests. It starts with `unset $(git rev-parse --local-env-vars)`, because git points `GIT_DIR` at the repo while a hook runs and tests that make their own repos would use it. Offer the fast tier from [the hook recipes](references/pre-push.md): pre-push runs only the tests of changed files, and the full suite is left to CI. Keep the full tier only while it fits the hook time limit.
 
    Use the repo's hook manager if it has one, or a `.githooks/` folder with `git config core.hooksPath .githooks`.
 4. **CI**, from [the CI recipes](references/ci-recipes.md):

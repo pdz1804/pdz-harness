@@ -1,0 +1,24 @@
+#!/bin/sh
+# Run only the tests of the files this branch changed: the full suite stays in
+# CI, so a push does not block a worker for many minutes.
+unset $(git rev-parse --local-env-vars)
+
+remote="${1:-origin}"
+base=$(git symbolic-ref --short "refs/remotes/$remote/HEAD" 2>/dev/null)
+if [ -z "$base" ]; then
+  echo "pre-push: cannot find the default branch of '$remote'; set it with: git remote set-head $remote --auto" >&2
+  exit 1
+fi
+mergebase=$(git merge-base HEAD "$base" 2>/dev/null)
+if [ -z "$mergebase" ]; then
+  echo "pre-push: HEAD shares no history with $base; fetch $remote and retry" >&2
+  exit 1
+fi
+changed=$(git diff --name-only --diff-filter=ACMR "$mergebase..HEAD")
+[ -n "$changed" ] || exit 0
+
+# Replace this placeholder with the repo's changed-file test command.
+# Examples: tests=$(echo "$changed" | grep -E '\.test\.mjs$'); [ -n "$tests" ] || exit 0; node --test $tests
+#           pnpm exec vitest related $changed --run
+#           uv run pytest $changed
+<changed-file test command> $changed
