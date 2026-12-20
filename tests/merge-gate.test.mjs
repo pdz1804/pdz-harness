@@ -837,3 +837,196 @@ test("the verdict marker reader takes the last whole line and needs a full sha",
   assert.equal(lastVerdict(marker("ready", "abc123")), null);
   assert.equal(lastVerdict("ready"), null);
 });
+
+const CARRY_SH = "c".repeat(40);
+const CARRY_M = "d".repeat(40);
+const CARRY_BASE = "f".repeat(40);
+const CARRY_PATCH = "@@ -1,2 +1,2 @@\n same\n-old\n+new";
+const CARRY_SHIFTED = "@@ -9,10 +11,12 @@\n same\n-old\n+new";
+const CARRY_COMMENTS = "api --paginate repos/owner/repo/issues/7/comments?per_page=100";
+const CARRY_CHECKS = `api --paginate repos/owner/repo/commits/${SHA}/check-runs?per_page=100`;
+const carryCommit = (sha, parents) => ({ sha, parents: parents.map((p) => ({ sha: p })) });
+const carryFiles = (patch = CARRY_PATCH) => [{ filename: "src/a.js", patch }];
+const carryConfig = (extra = {}) => ({ ...good().config, carryVerdictOverBaseMerge: true, ...extra });
+const carryBaseToVerdict = (files = carryFiles(CARRY_SHIFTED)) => ({
+  status: "ahead",
+  behind_by: 0,
+  ahead_by: 1,
+  total_commits: 1,
+  commits: [carryCommit(CARRY_SH, [OLD])],
+  files,
+});
+const carryComments = (list) => JSON.stringify(list.map(([login, verdict, sha, min, reviewer = "agent"]) => ({ user: { login }, body: marker(verdict, sha, reviewer), created_at: ago(min), html_url: "https://example.com/c/1" })));
+
+function carryTable(over = {}) {
+  return {
+    [`api repos/owner/repo/compare/main...${SHA}`]: JSON.stringify({
+      status: "ahead",
+      behind_by: 0,
+      ahead_by: 2,
+      total_commits: 2,
+      commits: [carryCommit(CARRY_SH, [OLD]), carryCommit(SHA, [CARRY_SH, OLD])],
+      files: carryFiles(),
+    }),
+    [`api repos/owner/repo/compare/${CARRY_SH}...${SHA}`]: JSON.stringify({
+      status: "ahead",
+      behind_by: 0,
+      ahead_by: 1,
+      total_commits: 1,
+      commits: [carryCommit(SHA, [CARRY_SH, OLD])],
+    }),
+    [`api repos/owner/repo/compare/main...${CARRY_SH}`]: JSON.stringify(carryBaseToVerdict()),
+    [`api repos/owner/repo/compare/main...${OLD}`]: JSON.stringify({ status: "identical", behind_by: 0, ahead_by: 0 }),
+    [CARRY_COMMENTS]: carryComments([["author", "ready", CARRY_SH, 30]]),
+    ...over,
+  };
+}
+
+function carryTwoTable(over = {}) {
+  return {
+    [`api repos/owner/repo/compare/main...${SHA}`]: JSON.stringify({
+      status: "ahead",
+      behind_by: 0,
+      ahead_by: 3,
+      total_commits: 3,
+      commits: [carryCommit(CARRY_SH, [OLD]), carryCommit(CARRY_M, [CARRY_SH, OLD]), carryCommit(SHA, [CARRY_M, CARRY_BASE])],
+      files: carryFiles(),
+    }),
+    [`api repos/owner/repo/compare/${CARRY_SH}...${SHA}`]: JSON.stringify({
+      status: "ahead",
+      behind_by: 0,
+      ahead_by: 2,
+      total_commits: 2,
+      commits: [carryCommit(CARRY_M, [CARRY_SH, OLD]), carryCommit(SHA, [CARRY_M, CARRY_BASE])],
+    }),
+    [`api repos/owner/repo/compare/main...${CARRY_SH}`]: JSON.stringify({
+      status: "diverged",
+      behind_by: 1,
+      ahead_by: 1,
+      total_commits: 1,
+      commits: [carryCommit(CARRY_SH, [OLD])],
+      files: carryFiles(CARRY_SHIFTED),
+    }),
+    [`api repos/owner/repo/compare/main...${OLD}`]: JSON.stringify({ status: "behind", behind_by: 1, ahead_by: 0 }),
+    [`api repos/owner/repo/compare/main...${CARRY_BASE}`]: JSON.stringify({ status: "identical", behind_by: 0, ahead_by: 0 }),
+    [CARRY_COMMENTS]: carryComments([["author", "ready", CARRY_SH, 30]]),
+    ...over,
+  };
+}
+
+test("fetch layer: a ready verdict on an ancestor commit carries over one clean base merge", () => {
+  const { gh } = fakeGh(carryTable());
+  const r = check({ gh, number: 7, config: carryConfig(), settings: {}, now: NOW });
+  assert.equal(r.status, "ready", JSON.stringify(r.reasons));
+  assert.deepEqual(r.reasons, []);
+  assert.equal(r.carried, `verdict carried from ${CARRY_SH} over 1 base merge`);
+});
+
+test("fetch layer: two chained clean base merges carry the verdict over 2 base merges", () => {
+  const { gh } = fakeGh(carryTwoTable());
+  const r = check({ gh, number: 7, config: carryConfig(), settings: {}, now: NOW });
+  assert.equal(r.status, "ready", JSON.stringify(r.reasons));
+  assert.equal(r.carried, `verdict carried from ${CARRY_SH} over 2 base merges`);
+});
+
+test("fetch layer: extra compare data is read only when the flag is on and the verdict names another commit", () => {
+  const off = fakeGh(carryTable());
+  const offResult = check({ gh: off.gh, number: 7, config: { ...carryConfig(), carryVerdictOverBaseMerge: false }, settings: {}, now: NOW });
+  assert.equal(offResult.status, "blocked");
+  has(offResult, "older commit");
+  assert.ok(!off.calls.some((c) => c.includes(`compare/${CARRY_SH}...`) || c.includes(`compare/main...${CARRY_SH}`)));
+
+  const onHead = fakeGh();
+  const headResult = check({ gh: onHead.gh, number: 7, config: carryConfig(), settings: {}, now: NOW });
+  assert.equal(headResult.status, "ready");
+  assert.equal(headResult.carried, undefined);
+  assert.ok(!onHead.calls.some((c) => c.includes(`compare/${CARRY_SH}...`) || c.includes(`compare/main...${CARRY_SH}`)));
+});
+
+test("a refused carry keeps the older-commit block and adds the reason", () => {
+  const conflict = { ...carryBaseToVerdict(), files: [{ filename: "src/a.js", patch: "@@ -1,2 +1,2 @@\n same\n-old\n+other" }] };
+  const { gh } = fakeGh(carryTable({ [`api repos/owner/repo/compare/main...${CARRY_SH}`]: JSON.stringify(conflict) }));
+  const r = check({ gh, number: 7, config: carryConfig(), settings: {}, now: NOW });
+  assert.equal(r.status, "blocked");
+  has(r, "older commit");
+  has(r, 'patch for "src/a.js" against main differs');
+  const missing = fakeGh(carryTable({ [`api repos/owner/repo/compare/main...${SHA}`]: JSON.stringify({ status: "ahead", behind_by: 0, ahead_by: 2, total_commits: 2, commits: [carryCommit(CARRY_SH, [OLD]), carryCommit(SHA, [CARRY_SH, OLD])] }) }));
+  const cut = check({ gh: missing.gh, number: 7, config: carryConfig(), settings: {}, now: NOW });
+  assert.equal(cut.status, "blocked");
+  has(cut, "older commit");
+  has(cut, "patch against main is missing");
+});
+
+test("the carry flag off keeps the old block and a non-boolean flag blocks as invalid config", () => {
+  const { gh } = fakeGh(carryTable());
+  const off = check({ gh, number: 7, config: { ...good().config, carryVerdictOverBaseMerge: false }, settings: {}, now: NOW });
+  assert.equal(off.status, "blocked");
+  has(off, "older commit");
+  assert.ok(!off.reasons.some((x) => x.includes("not ready")));
+  const bad = check({ gh, number: 7, config: { ...good().config, carryVerdictOverBaseMerge: "yes" }, settings: {}, now: NOW });
+  assert.equal(bad.status, "blocked");
+  has(bad, "carryVerdictOverBaseMerge");
+  has(bad, "must be true or false");
+});
+
+test("a must-fix or cannot-verify verdict on the judged commit refuses to carry", () => {
+  for (const verdict of ["must-fix", "cannot-verify"]) {
+    const { gh } = fakeGh(carryTable({ [CARRY_COMMENTS]: carryComments([["author", verdict, CARRY_SH, 30]]) }));
+    const r = check({ gh, number: 7, config: carryConfig(), settings: {}, now: NOW });
+    assert.equal(r.status, "blocked", verdict);
+    has(r, "older commit");
+    has(r, `is ${verdict}, not ready`);
+  }
+});
+
+test("a verdict from an untrusted author cannot be carried", () => {
+  const { gh, calls } = fakeGh(carryTable({ [CARRY_COMMENTS]: carryComments([["stranger", "ready", CARRY_SH, 30]]) }));
+  const r = check({ gh, number: 7, config: carryConfig(), settings: {}, now: NOW });
+  assert.equal(r.status, "blocked");
+  has(r, "ignored a verdict from stranger: not a trusted reviewer");
+  has(r, "no agent verdict");
+  assert.equal(r.carried, undefined);
+  assert.ok(!calls.some((c) => c.includes(`compare/${CARRY_SH}...`)));
+});
+
+test("red CI on the head refuses the carry and blocks the check", () => {
+  const checks = JSON.stringify({ total_count: 3, check_runs: [run(1, "test", { conclusion: "failure" }), run(2, "lint"), run(3, "gate")] });
+  const { gh } = fakeGh(carryTable({ [CARRY_CHECKS]: checks }));
+  const r = check({ gh, number: 7, config: carryConfig(), settings: {}, now: NOW });
+  assert.equal(r.status, "blocked");
+  has(r, '"test" failure');
+  has(r, "older commit");
+  has(r, "required checks are not green");
+  assert.equal(r.carried, undefined);
+});
+
+test("the review bot still must be asked after the head commit and answer for the head", () => {
+  const settings = { reviewBot: BOT };
+  const config = carryConfig({ reviewBot: true });
+  const noAsk = fakeGh(carryTable({
+    [CARRY_COMMENTS]: carryComments([["author", "ready", CARRY_SH, 30]]),
+  }));
+  const r1 = check({ gh: noAsk.gh, number: 7, config, settings, now: NOW });
+  assert.equal(r1.status, "blocked");
+  has(r1, "ask the bot");
+  const oldAnswer = fakeGh(carryTable({
+    [CARRY_COMMENTS]: JSON.stringify([
+      ...JSON.parse(carryComments([["author", "ready", CARRY_SH, 30]])),
+      ask(20),
+      answer(10, marker("ready", CARRY_SH, "bot")),
+    ]),
+  }));
+  const r2 = check({ gh: oldAnswer.gh, number: 7, config, settings, now: NOW });
+  assert.equal(r2.status, "blocked");
+  has(r2, "bot verdict is for an older commit");
+});
+
+test("main: a carried verdict is printed on a ready gate", async () => {
+  await inTempRepo(carryConfig(), async () => {
+    const { gh } = fakeGh(carryTable());
+    const r = await capture(() => main(["--pr", "7"], { gh, now: () => NOW }));
+    assert.equal(r.code, 0, r.out);
+    assert.match(r.out, new RegExp(`verdict carried from ${CARRY_SH} over 1 base merge`));
+    assert.match(r.out, new RegExp(`gh pr merge 7 --squash --match-head-commit ${SHA}`));
+  });
+});

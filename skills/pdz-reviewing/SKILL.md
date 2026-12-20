@@ -66,6 +66,8 @@ A nit is summary only: `post-review` writes it into the review summary under `##
 - **Re-review after fixes:** read the previous review, then judge only what changed since its commit (`git diff <old>..<new>`) and whether each old finding is really fixed. Do not reopen what was settled, unless the new code changes it.
 - **Large change** (over about 800 changed lines): list the files by risk and review the riskiest fully. Say in "Not checked" what you skimmed.
 
+A verdict is tied to the commit it judged. When `.pdz/config.json` sets `carryVerdictOverBaseMerge` true, the merge gate may carry a `ready` agent verdict to a later head that only cleanly merged the base branch with the same patch against base; a rebase, force-push, conflict resolution, new commit or added or dropped file still needs a new verdict on the final head.
+
 ### 2. Context
 
 - Read the spec stories and the plan task.

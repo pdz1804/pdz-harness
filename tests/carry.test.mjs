@@ -1,0 +1,179 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { carryEnabled, judgeCarry, normalizePatch } from "../scripts/lib/carry.mjs";
+
+const B0 = "1".repeat(40);
+const B1 = "2".repeat(40);
+const J = "a".repeat(40);
+const M1 = "b".repeat(40);
+const H2 = "d".repeat(40);
+const OTHER = "e".repeat(40);
+
+const commit = (sha, parents) => ({ sha, parents: parents.map((p) => ({ sha: p })) });
+const PATCH = "@@ -1,3 +1,3 @@ function a()\n same\n-old\n+new";
+const SHIFTED = "@@ -20,5 +22,5 @@ function a()\n same\n-old\n+new";
+const FILES = [{ filename: "src/a.js", patch: PATCH }];
+const READY = { sha: J, verdict: "ready", reviewer: "agent" };
+const refused = (r, re) => {
+  assert.equal(r.ok, false);
+  assert.match(r.reason, re);
+};
+
+function oneMerge(over = {}) {
+  return {
+    headSha: M1,
+    baseRefName: "main",
+    verdict: READY,
+    compareJtoH: { status: "ahead", behind_by: 0, ahead_by: 1, total_commits: 1, commits: [commit(M1, [J, B0])] },
+    compareBaseToH: { status: "ahead", behind_by: 0, ahead_by: 2, total_commits: 2, commits: [commit(J, [B0]), commit(M1, [J, B0])], files: FILES },
+    compareBaseToJ: { status: "ahead", behind_by: 0, ahead_by: 1, total_commits: 1, commits: [commit(J, [B0])], files: FILES },
+    parentCompares: { [B0]: { status: "identical" } },
+    ...over,
+  };
+}
+
+function twoChained(over = {}) {
+  return {
+    headSha: H2,
+    baseRefName: "main",
+    verdict: READY,
+    compareJtoH: { status: "ahead", behind_by: 0, ahead_by: 2, total_commits: 2, commits: [commit(M1, [J, B0]), commit(H2, [M1, B1])] },
+    compareBaseToH: { status: "ahead", behind_by: 0, ahead_by: 3, total_commits: 3, commits: [commit(J, [B0]), commit(M1, [J, B0]), commit(H2, [M1, B1])], files: FILES },
+    compareBaseToJ: { status: "diverged", behind_by: 1, ahead_by: 1, total_commits: 1, commits: [commit(J, [B0])], files: [{ filename: "src/a.js", patch: SHIFTED }] },
+    parentCompares: { [B0]: { status: "behind" }, [B1]: { status: "identical" } },
+    ...over,
+  };
+}
+
+test("the carry setting defaults off, reads true, and refuses a non-boolean", () => {
+  assert.equal(carryEnabled({}), false);
+  assert.equal(carryEnabled(null), false);
+  assert.equal(carryEnabled({ carryVerdictOverBaseMerge: false }), false);
+  assert.equal(carryEnabled({ carryVerdictOverBaseMerge: true }), true);
+  for (const value of ["true", 1, null, {}]) {
+    assert.throws(() => carryEnabled({ carryVerdictOverBaseMerge: value }), /carryVerdictOverBaseMerge.*must be true or false/);
+  }
+});
+
+test("hunk-header line numbers are stripped before comparing patches", () => {
+  assert.equal(normalizePatch(PATCH), normalizePatch(SHIFTED));
+  assert.notEqual(normalizePatch("-a\n+b"), normalizePatch("-a\n+c"));
+});
+
+test("one clean base merge carries the verdict", () => {
+  assert.deepEqual(judgeCarry(oneMerge()), { ok: true, sha: J, merges: 1 });
+});
+
+test("two chained clean base merges carry the verdict", () => {
+  assert.deepEqual(judgeCarry(twoChained()), { ok: true, sha: J, merges: 2 });
+});
+
+test("a rebase refuses because the judged commit is not an ancestor of head", () => {
+  const f = oneMerge();
+  refused(judgeCarry({ ...f, compareJtoH: { ...f.compareJtoH, status: "diverged", behind_by: 1 } }), /not an ancestor.*rebase/);
+});
+
+test("an amended judged commit refuses because it is not an ancestor of head", () => {
+  const f = oneMerge();
+  refused(judgeCarry({ ...f, compareJtoH: { ...f.compareJtoH, status: "behind", behind_by: 1 } }), /not an ancestor.*amended/);
+});
+
+test("a merge commit with 3 or more parents refuses", () => {
+  const f = oneMerge();
+  const three = commit(M1, [J, B0, OTHER]);
+  refused(
+    judgeCarry({
+      ...f,
+      compareJtoH: { ...f.compareJtoH, commits: [three] },
+      compareBaseToH: { ...f.compareBaseToH, commits: [commit(J, [B0]), three] },
+    }),
+    /3 parents, not a 2-parent merge/,
+  );
+});
+
+test("a commit added after the verdict that is not a merge refuses", () => {
+  const f = oneMerge();
+  const single = commit(M1, [J]);
+  refused(
+    judgeCarry({
+      ...f,
+      compareJtoH: { ...f.compareJtoH, commits: [single] },
+      compareBaseToH: { ...f.compareBaseToH, commits: [commit(J, [B0]), single] },
+    }),
+    /1 parent, not a 2-parent merge/,
+  );
+});
+
+test("a first parent outside the chain refuses", () => {
+  const f = oneMerge();
+  const rewritten = commit(M1, [OTHER, B0]);
+  refused(
+    judgeCarry({
+      ...f,
+      compareJtoH: { ...f.compareJtoH, commits: [rewritten] },
+      compareBaseToH: { ...f.compareBaseToH, commits: [commit(J, [B0]), rewritten] },
+    }),
+    /first parent is eeeeeee, not aaaaaaa/,
+  );
+});
+
+test("a second parent outside base history refuses", () => {
+  refused(judgeCarry(oneMerge({ parentCompares: { [B0]: { status: "ahead" } } })), /second parent 1111111 is not in main/);
+});
+
+test("a conflict resolution that changes a file patch refuses", () => {
+  const f = oneMerge();
+  refused(
+    judgeCarry({
+      ...f,
+      compareBaseToH: { ...f.compareBaseToH, files: [{ filename: "src/a.js", patch: "@@ -1,3 +1,3 @@ function a()\n same\n-old\n+other" }] },
+    }),
+    /patch for "src\/a\.js" against main differs.*conflict resolution/,
+  );
+});
+
+test("a file added to the pull request refuses", () => {
+  const f = oneMerge();
+  refused(
+    judgeCarry({
+      ...f,
+      compareBaseToH: { ...f.compareBaseToH, files: [...FILES, { filename: "src/b.js", patch: "@@ -0,0 +1 @@\n+x" }] },
+    }),
+    /file list against main differs.*added src\/b\.js/,
+  );
+});
+
+test("a file dropped from the pull request refuses", () => {
+  const f = oneMerge();
+  refused(judgeCarry({ ...f, compareBaseToH: { ...f.compareBaseToH, files: [] } }), /file list against main differs.*dropped src\/a\.js/);
+});
+
+test("a missing, absent or truncated patch refuses", () => {
+  const f = oneMerge();
+  refused(judgeCarry({ ...f, compareBaseToH: { ...f.compareBaseToH, files: [{ filename: "src/a.js" }] } }), /missing or truncated/);
+  refused(judgeCarry({ ...f, compareBaseToH: { ...f.compareBaseToH, files: [{ filename: "src/a.js", patch: null }] } }), /missing or truncated/);
+  refused(judgeCarry({ ...f, compareBaseToH: { ...f.compareBaseToH, files: [{ filename: "src/a.js", patch: "" }] } }), /missing or truncated/);
+  refused(judgeCarry({ ...f, compareBaseToH: { ...f.compareBaseToH, truncated: true } }), /truncated/);
+  refused(judgeCarry({ ...f, compareBaseToJ: { ...f.compareBaseToJ, files: undefined } }), /missing/);
+  const many = Array.from({ length: 300 }, (_, i) => ({ filename: `f${i}.js`, patch: "@@ -1 +1 @@\n+x" }));
+  refused(judgeCarry({ ...f, compareBaseToH: { ...f.compareBaseToH, files: many } }), /may be truncated/);
+});
+
+test("a missing commit list or a truncated commit list refuses", () => {
+  const f = oneMerge();
+  refused(judgeCarry({ ...f, compareBaseToH: { ...f.compareBaseToH, total_commits: 5 } }), /commit list is truncated/);
+  refused(judgeCarry({ ...f, compareBaseToJ: { ...f.compareBaseToJ, commits: undefined } }), /commit list is missing/);
+});
+
+test("a verdict that is not ready refuses", () => {
+  refused(judgeCarry(oneMerge({ verdict: { ...READY, verdict: "must-fix" } })), /must-fix, not ready/);
+  refused(judgeCarry(oneMerge({ verdict: { ...READY, verdict: "cannot-verify" } })), /cannot-verify, not ready/);
+});
+
+test("a verdict that does not say reviewer=agent refuses", () => {
+  refused(judgeCarry(oneMerge({ verdict: { ...READY, reviewer: "bot" } })), /reviewer=bot, not agent/);
+});
+
+test("required checks that are not green on the head refuse the carry", () => {
+  refused(judgeCarry(oneMerge({ checksGreen: false })), /required checks are not green/);
+});

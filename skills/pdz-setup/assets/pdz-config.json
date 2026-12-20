@@ -5,6 +5,7 @@
   "skippable": {},
   "stepsMayAllSkip": [],
   "knownLogLines": [],
+  "carryVerdictOverBaseMerge": false,
   "humanApproval": false,
   "reviewBot": false,
   "botReview": "on",

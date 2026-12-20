@@ -43,6 +43,7 @@ While waiting for CI, a review, a release workflow or a deploy, follow pdz-leadi
   - **Exit 1:** stop, and hand the reasons back to pdz-cooking. Never merge around the gate: no admin merge, no bypass, no turning a rule off.
 - Read its reasons even on exit 0. They name the commit that was tested.
 - On a slow run add `--no-logs` to skip the CI-log read; a failing check still blocks and says its logs were not read. Set `"botReview": "off"` in `.pdz/config.json` or the user settings to drop the bot-review reason and print `bot review off by config`; the default is on.
+- When `.pdz/config.json` sets `carryVerdictOverBaseMerge` true, a `ready` agent verdict carries across a clean merge of the base branch with an unchanged patch and the gate prints `verdict carried from <J> over N base merge(s)`. A rebase, conflict resolution, new commit, added or dropped file or red CI on the new head still needs a fresh review; the bot rule is unchanged.
 
 ### 2. Merge
 
