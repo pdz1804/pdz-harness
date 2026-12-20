@@ -52,10 +52,10 @@ The scripts behind them:
 Needs Node 22 or later, git, and the GitHub CLI (`gh`). The same line works on Windows, macOS and Linux:
 
 ```sh
-npx -y github:pdz1804/pdz-harness#v0.5.0 install
+npx -y github:pdz1804/pdz-harness#v0.6.0 install
 ```
 
-This pins the latest released tag; use `#main` instead of `#v0.5.0` to track unreleased changes on `main`.
+This pins the latest released tag; use `#main` instead of `#v0.6.0` to track unreleased changes on `main`.
 
 | Coding agent | Where it finds the skills |
 |---|---|
@@ -65,7 +65,7 @@ This pins the latest released tag; use `#main` instead of `#v0.5.0` to track unr
 
 Claude Code can use the plugin marketplace instead: `/plugin marketplace add pdz1804/pdz-harness`, then `/plugin install pdz@pdz-harness`.
 
-To work on the harness itself, clone it and run `node scripts/pdz.mjs install`, which links to your clone. A `pdz-*` folder or file that the installer did not create is never touched. Upgrade with `npx -y github:pdz1804/pdz-harness#v0.5.0 install` again (or `git pull` in a clone). Remove everything with `npx -y github:pdz1804/pdz-harness#v0.5.0 install --uninstall`.
+To work on the harness itself, clone it and run `node scripts/pdz.mjs install`, which links to your clone. A `pdz-*` folder or file that the installer did not create is never touched. Upgrade with `npx -y github:pdz1804/pdz-harness#v0.6.0 install` again (or `git pull` in a clone). Remove everything with `npx -y github:pdz1804/pdz-harness#v0.6.0 install --uninstall`.
 
 Then fill in `~/.pdz/settings.json`:
 
