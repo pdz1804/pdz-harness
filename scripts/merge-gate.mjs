@@ -66,6 +66,17 @@ function knownLogLinesOf(config, nowMs) {
   });
 }
 
+function botReviewMode(config, settings) {
+  const read = (source, value) => {
+    if (value === undefined) return null;
+    if (value !== "on" && value !== "off") throw new Error(`${source}: "botReview" must be exactly "on" or "off", not ${JSON.stringify(value)}`);
+    return value;
+  };
+  const fromConfig = read(".pdz/config.json", config.botReview);
+  const fromSettings = read("~/.pdz/settings.json", settings?.botReview);
+  return fromConfig === "off" || fromSettings === "off" ? "off" : "on";
+}
+
 // Pure: every input is already fetched, so tests need no network.
 export function evaluate({ pr, compare, checks = [], logs = {}, annotations = {}, steps = {}, threads = [], threadsTruncated = false, reviews = [], comments = [], headDate, config, settings = {}, now, noLogs = false }) {
   if (!config) return { status: "blocked", reasons: ["no .pdz/config.json: run pdz-setup"], sha: pr?.headRefOid ?? null };
@@ -83,6 +94,13 @@ export function evaluate({ pr, compare, checks = [], logs = {}, annotations = {}
   } catch (e) {
     return { status: "blocked", reasons: [e.message], sha: pr?.headRefOid ?? null };
   }
+  let botReview;
+  try {
+    botReview = botReviewMode(config, settings);
+  } catch (e) {
+    return { status: "blocked", reasons: [e.message], sha: pr?.headRefOid ?? null };
+  }
+  const botOff = botReview === "off";
   const sha = String(pr.headRefOid).toLowerCase();
   const headMs = ms(headDate);
   const blocked = [];
@@ -222,7 +240,7 @@ export function evaluate({ pr, compare, checks = [], logs = {}, annotations = {}
     for (const m of new Set(ignored)) block(m);
   } else judge("agent", agent.found, agent.url);
 
-  if (config.reviewBot) {
+  if (config.reviewBot && !botOff) {
     if (!bot?.trigger || !bot?.login) {
       block("repo wants a review bot but your settings name none: set reviewBot.trigger and reviewBot.login in your pdz settings");
     } else {
@@ -252,7 +270,8 @@ export function evaluate({ pr, compare, checks = [], logs = {}, annotations = {}
   }
 
   const status = blocked.length ? "blocked" : waiting.length ? "unfinished" : "ready";
-  return { status, reasons: [...blocked, ...waiting], blocked, unfinished: waiting, sha };
+  const notes = botOff ? ["bot review off by config"] : [];
+  return { status, reasons: [...blocked, ...waiting], blocked, unfinished: waiting, sha, notes };
 }
 
 const pages = (gh, path) => parseJsonStream(gh.text(["api", "--paginate", path])).flatMap((p) => (Array.isArray(p) ? p : [p]));
@@ -393,10 +412,11 @@ export async function main(argv, deps = {}) {
     {
       status: result.status,
       title: titles[result.status],
-      lines: [...(result.sha ? [`head ${result.sha}`] : []), ...(merge ? [`run: ${merge}`] : [])],
+      lines: [...(result.sha ? [`head ${result.sha}`] : []), ...(merge ? [`run: ${merge}`] : []), ...(result.notes ?? [])],
       reasons: result.reasons,
       sha: result.sha,
       ...(merge ? { merge } : {}),
+      ...(result.notes?.length ? { notes: result.notes } : {}),
     },
     values.json,
   );

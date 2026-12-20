@@ -405,6 +405,65 @@ test("reviewBot set but no bot in the user settings blocks", () => {
   has(r, "settings name none");
 });
 
+test("botReview off in config removes the bot reason and says so in the output", async () => {
+  const r = evaluate(good({ ...withConfig({ reviewBot: true, botReview: "off" }), settings: {} }));
+  assert.equal(r.status, "ready");
+  assert.ok(!r.reasons.some((x) => x.includes("ask the bot")));
+  assert.ok(r.notes.includes("bot review off by config"));
+
+  await inTempRepo({ ...good().config, reviewBot: true, botReview: "off" }, async () => {
+    const out = await capture(() => main(["--pr", "7"], { gh: fakeGh().gh, now: () => NOW }));
+    assert.equal(out.code, 0, out.out);
+    assert.match(out.out, /bot review off by config/);
+  });
+});
+
+test("botReview off in user settings removes the bot reason", () => {
+  const r = evaluate(good({ ...withConfig({ reviewBot: true }), settings: { botReview: "off" } }));
+  assert.equal(r.status, "ready");
+  assert.ok(r.notes.includes("bot review off by config"));
+});
+
+test("botReview defaults to on and accepts on", () => {
+  has(evaluate(botCase([])), "ask the bot");
+  has(evaluate(botCase([], { reviewBot: BOT, botReview: "on" })), "ask the bot");
+  has(evaluate(good({ ...withConfig({ reviewBot: true, botReview: "on" }), settings: { reviewBot: BOT } })), "ask the bot");
+});
+
+test("a botReview value other than on or off blocks naming the key", () => {
+  for (const bad of ["maybe", true, "", "OFF", 1, null]) {
+    const fromConfig = evaluate(good(withConfig({ botReview: bad })));
+    assert.equal(fromConfig.status, "blocked", String(bad));
+    has(fromConfig, ".pdz/config.json");
+    has(fromConfig, '"botReview"');
+    has(fromConfig, "must be exactly");
+    const fromSettings = evaluate(good({ ...withConfig({}), settings: { botReview: bad } }));
+    assert.equal(fromSettings.status, "blocked", String(bad));
+    has(fromSettings, "settings.json");
+    has(fromSettings, '"botReview"');
+  }
+});
+
+test("other reasons still block when bot review is off", () => {
+  const off = { ...withConfig({ reviewBot: true, botReview: "off" }), settings: {}, comments: [] };
+  const draft = evaluate(good({ ...off, pr: { ...good().pr, isDraft: true } }));
+  assert.equal(draft.status, "blocked");
+  has(draft, "draft");
+  assert.ok(!draft.reasons.some((x) => x.includes("ask the bot")));
+  const noVerdict = evaluate(good(off));
+  assert.equal(noVerdict.status, "blocked");
+  has(noVerdict, "no agent verdict");
+  assert.ok(!noVerdict.reasons.some((x) => x.includes("ask the bot")));
+});
+
+test("main: a bad botReview setting exits 1 naming the key even when everything else is ready", async () => {
+  await inTempRepo({ ...good().config, botReview: "paused" }, async () => {
+    const r = await capture(() => main(["--pr", "7", "--json"], { gh: fakeGh().gh, now: () => NOW }));
+    assert.equal(r.code, 1);
+    assert.match(r.out, /botReview/);
+  });
+});
+
 test("every reason is collected, not just the first", () => {
   const r = evaluate(good({ pr: { ...good().pr, isDraft: true }, compare: { behind_by: 1 }, comments: [], ...withConfig({ requiredChecks: [] }) }));
   assert.equal(r.status, "blocked");
