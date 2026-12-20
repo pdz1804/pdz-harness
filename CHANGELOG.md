@@ -2,6 +2,16 @@
 
 Every release has its notes in `docs/releases/`. This file lists them, newest first. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## 0.5.0 - 2026-12-20
+
+- New: `pdz private-check --published [--repo owner/name]` runs locally, refuses in CI, and checks the repository description, issues, pull requests, comments, reviews, releases and old commits with the owner's private words. See [the notes](docs/releases/v0.5.0.md).
+- New: `pdz release-notes vX.Y.Z [--repo owner/name]` prints a release body without front matter and with repository-relative links rewritten to tag URLs. `pdz-shipping` uses it to publish.
+- Fix: `private-check --history` exempts only GitHub bot trailers with GitHub's own public addresses, filters before masking, and names the commit on each history finding.
+- Fix: `post-review` writes nits into the review summary under `### Nits`, never into a line thread, leaving the merge gate's thread rule unchanged.
+- Fix: with `--repo`, `merge-gate` reads `.pdz/config.json` from the pull request's base branch and times out a hung `gh` call with a named error.
+- Fix: `merge-gate` blocks a required GitHub Actions job that has a skipped step and no successful real step, with the `stepsMayAllSkip` config escape hatch.
+- Docs: `pdz-reviewing` and `pdz-shipping` say to update the branch first and review the final head; the shipping skill names the release preparation pull request rule and runs `pdz track labels` and `private-check --published`; specs record the gate rules and the v0.5.0 stories.
+
 ## 0.4.0 - 2026-12-17
 
 - New: the lead reports status every 2 to 5 minutes while agents or CI run, using a timer in the owner's session and removing it when work ends.
