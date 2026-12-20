@@ -1,7 +1,8 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { EXIT, print, run, runMain } from "./lib/cli.mjs";
+import { EXIT, makeGh, print, run, runMain } from "./lib/cli.mjs";
+import { publishedCheck } from "./lib/published.mjs";
 import { repoRoot, userSettings } from "./lib/settings.mjs";
 
 const ALLOW = "pdz-private-ok";
@@ -68,7 +69,7 @@ export function scanText(text, { words = [], file = "" } = {}) {
 }
 
 const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-const mask = (s) => (s.length <= 8 ? s : `${s.slice(0, 4)}…${s.slice(-2)}`);
+const mask = (s) => (s.length <= 8 ? (s.length > 2 ? `${s.slice(0, 1)}…` : "…") : `${s.slice(0, 4)}…${s.slice(-2)}`);
 
 function textOf(buf) {
   if (buf.length > 2_000_000 || buf.includes(0)) return null;
@@ -98,13 +99,17 @@ export async function main(argv) {
       staged: { type: "boolean" },
       all: { type: "boolean" },
       history: { type: "boolean" },
+      published: { type: "boolean" },
+      repo: { type: "string" },
       message: { type: "string" },
       json: { type: "boolean" },
     },
   });
   const words = userSettings().privateWords ?? [];
   let found = [];
-  if (values.message) {
+  if (values.published) {
+    found = publishedCheck({ gh: makeGh(), repo: values.repo, words, scan: scanText }).found;
+  } else if (values.message) {
     found = scanText(readFileSync(values.message, "utf8"), { words, file: "commit message" });
   } else {
     const root = repoRoot();
